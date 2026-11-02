@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { needsClarification, retrieveObjects } from "../src/retrieval.js";
+import { ObjectStore } from "../src/store.js";
 import type { RegisteredObject } from "../src/types.js";
 
 const objects: RegisteredObject[] = [
@@ -34,5 +35,17 @@ test("requests clarification for a category-only ambiguous query", () => {
 
 test("returns no results for an unrelated request", () => {
   assert.deepEqual(retrieveObjects("where are my headphones", objects), []);
+});
+
+test("stores and retrieves a registered object in SQLite", () => {
+  const store = new ObjectStore();
+  const created = store.create({
+    name: "water bottle",
+    description: "blue bottle",
+    context: "desk",
+  });
+  assert.equal(store.get(created.id)?.name, "water bottle");
+  assert.equal(store.list().length, 1);
+  store.close();
 });
 

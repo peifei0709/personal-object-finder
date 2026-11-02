@@ -5,5 +5,7 @@ dist/
 coverage/
 .env
 data/objects.json
+data/*.db
+data/*.db-*
 npm-debug.log*
 

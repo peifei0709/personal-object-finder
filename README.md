@@ -8,7 +8,9 @@ This repository contains the first vertical slice:
 
 - a text-first object registration and semantic-search API;
 - ambiguity handling when several registered objects match a request;
+- persistent SQLite storage for registered objects;
 - an Expo mobile interface for registration and search;
+- selection of a retrieved object followed by real camera-frame acquisition;
 - explicit extension points for Grounding DINO, the fine-tuned Siamese matcher, and fine-tuned Gemini guidance.
 
 The current frame-processing endpoint uses a clearly labelled mock vision adapter. It exists only to verify the mobile/backend interaction before GPU models are integrated.
@@ -53,6 +55,8 @@ The API starts at `http://localhost:3000`. Check it with:
 Invoke-RestMethod http://localhost:3000/health
 ```
 
+The API requires Node.js 22 or later and stores registrations in `data/objects.db` by default. Override the location with `DATABASE_PATH`. The database and local reference-image data are intentionally excluded from Git.
+
 ## Run the mobile app
 
 Set `EXPO_PUBLIC_API_URL` to the computer's LAN address, not `localhost`, when using a physical phone.
@@ -85,4 +89,6 @@ For the app to reach the API, start the backend first. A physical phone must use
 ## Repository split
 
 The course requires two final repositories. This repository is the mobile/backend repository. Training notebooks, datasets, Gemini tuning, and quantitative model evaluation should live in a separate `object-finder-models` repository.
+
+Course completion and delivery status is tracked in [DELIVERABLES.md](DELIVERABLES.md).
 

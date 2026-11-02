@@ -23,23 +23,30 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
+  const [selectedObject, setSelectedObject] = useState<SearchResult["object"]>();
   const [status, setStatus] = useState("");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [context, setContext] = useState("");
   const [imageUri, setImageUri] = useState<string>();
 
-  async function takePhoto() {
+  async function capturePhoto(): Promise<string | undefined> {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission.granted) {
       Alert.alert("Camera permission needed", "Camera access is required to register and find objects.");
-      return;
+      return undefined;
     }
     const result = await ImagePicker.launchCameraAsync({ quality: 0.5, base64: true });
     if (!result.canceled) {
       const asset = result.assets[0];
-      setImageUri(asset.base64 ? `data:${asset.mimeType ?? "image/jpeg"};base64,${asset.base64}` : asset.uri);
+      return asset.base64 ? `data:${asset.mimeType ?? "image/jpeg"};base64,${asset.base64}` : asset.uri;
     }
+    return undefined;
+  }
+
+  async function takeReferencePhoto() {
+    const photo = await capturePhoto();
+    if (photo) setImageUri(photo);
   }
 
   async function registerObject() {
@@ -77,8 +84,33 @@ export default function App() {
       const body = await response.json();
       setResults(body.results);
       setStatus(body.status);
+      setSelectedObject(body.status === "selected" && body.results.length > 0 ? body.results[0].object : undefined);
     } catch (error) {
       Alert.alert("Cannot reach the server", String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function startCameraSearch() {
+    if (!selectedObject) return;
+    const frame = await capturePhoto();
+    if (!frame) return;
+    setBusy(true);
+    try {
+      const response = await fetch(`${API_URL}/search/frame`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ objectId: selectedObject.id, imageUri: frame }),
+      });
+      const body = await response.json();
+      if (body.status === "model_not_connected") {
+        Alert.alert("Camera frame received", "The mobile-to-backend camera path works. Grounding DINO and Model A are the next integration step.");
+        return;
+      }
+      if (!response.ok) throw new Error(body.error ?? "Frame processing failed");
+    } catch (error) {
+      Alert.alert("Cannot process the camera frame", String(error));
     } finally {
       setBusy(false);
     }
@@ -111,11 +143,20 @@ export default function App() {
             {status === "needs_clarification" && <Text style={styles.notice}>Several objects match. Select the intended one:</Text>}
             {status === "not_found" && <Text style={styles.notice}>No registered object matches that description.</Text>}
             {results.map((result) => (
-              <Pressable key={result.object.id} style={styles.result} accessibilityRole="button">
+              <Pressable
+                key={result.object.id}
+                onPress={() => setSelectedObject(result.object)}
+                style={[styles.result, selectedObject?.id === result.object.id && styles.selectedResult]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: selectedObject?.id === result.object.id }}
+              >
                 <Text style={styles.resultTitle}>{result.object.name}</Text>
                 <Text>{result.object.description}</Text>
               </Pressable>
             ))}
+            {selectedObject && (
+              <PrimaryButton label={`Use camera to find ${selectedObject.name}`} onPress={startCameraSearch} disabled={busy} />
+            )}
           </View>
         ) : (
           <View style={styles.card}>
@@ -125,7 +166,7 @@ export default function App() {
             <TextInput style={styles.input} value={description} onChangeText={setDescription} placeholder="Blue bottle used for washing hair" multiline />
             <Text style={styles.label}>Where or how is it used? (optional)</Text>
             <TextInput style={styles.input} value={context} onChangeText={setContext} placeholder="In the shower" />
-            <PrimaryButton label={imageUri ? "Retake reference photo" : "Take one reference photo"} onPress={takePhoto} disabled={busy} />
+            <PrimaryButton label={imageUri ? "Retake reference photo" : "Take one reference photo"} onPress={takeReferencePhoto} disabled={busy} />
             {imageUri && <Text style={styles.success}>Reference photo captured.</Text>}
             <PrimaryButton label="Register object" onPress={registerObject} disabled={busy} />
           </View>
@@ -162,6 +203,7 @@ const styles = StyleSheet.create({
   notice: { fontSize: 17, color: "#7a3e00", lineHeight: 24 },
   success: { fontSize: 17, color: "#176b34" },
   result: { borderWidth: 2, borderColor: "#9cb5d8", borderRadius: 12, padding: 14, gap: 4 },
+  selectedResult: { borderColor: "#174ea6", backgroundColor: "#e9f1ff", borderWidth: 3 },
   resultTitle: { fontSize: 18, fontWeight: "700" },
 });
 
