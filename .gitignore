@@ -7,5 +7,7 @@ coverage/
 data/objects.json
 data/*.db
 data/*.db-*
+**/data/*.db
+**/data/*.db-*
 npm-debug.log*
 
