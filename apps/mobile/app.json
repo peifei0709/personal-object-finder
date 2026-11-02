@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "Object Finder",
+    "slug": "personal-object-finder",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Allow Object Finder to photograph objects for registration and search."
+        }
+      ]
+    ],
+    "android": {
+      "package": "edu.cs663.objectfinder"
+    },
+    "ios": {
+      "bundleIdentifier": "edu.cs663.objectfinder"
+    }
+  }
+}

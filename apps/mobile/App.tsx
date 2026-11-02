@@ -1,0 +1,167 @@
+import { StatusBar } from "expo-status-bar";
+import * as ImagePicker from "expo-image-picker";
+import { useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+
+const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:3000";
+
+type Tab = "search" | "register";
+type SearchResult = { object: { id: string; name: string; description: string }; score: number };
+
+export default function App() {
+  const [tab, setTab] = useState<Tab>("search");
+  const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<SearchResult[]>([]);
+  const [status, setStatus] = useState("");
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [context, setContext] = useState("");
+  const [imageUri, setImageUri] = useState<string>();
+
+  async function takePhoto() {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert("Camera permission needed", "Camera access is required to register and find objects.");
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({ quality: 0.5, base64: true });
+    if (!result.canceled) {
+      const asset = result.assets[0];
+      setImageUri(asset.base64 ? `data:${asset.mimeType ?? "image/jpeg"};base64,${asset.base64}` : asset.uri);
+    }
+  }
+
+  async function registerObject() {
+    if (!name.trim() || !description.trim() || !imageUri) {
+      Alert.alert("Missing information", "Add a name, description, and one reference photo.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await fetch(`${API_URL}/objects`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, description, context, referenceImageUri: imageUri }),
+      });
+      if (!response.ok) throw new Error("Registration failed");
+      setName(""); setDescription(""); setContext(""); setImageUri(undefined);
+      Alert.alert("Registered", "The object is ready to be found using a natural-language description.");
+    } catch (error) {
+      Alert.alert("Cannot reach the server", String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function searchObjects() {
+    if (!query.trim()) return;
+    setBusy(true);
+    try {
+      const response = await fetch(`${API_URL}/objects/search`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query, limit: 3 }),
+      });
+      if (!response.ok) throw new Error("Search failed");
+      const body = await response.json();
+      setResults(body.results);
+      setStatus(body.status);
+    } catch (error) {
+      Alert.alert("Cannot reach the server", String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <StatusBar style="dark" />
+      <ScrollView contentContainerStyle={styles.container}>
+        <Text style={styles.title}>Personal Object Finder</Text>
+        <Text style={styles.subtitle}>Text input is primary. Voice input can be added as an accessibility option.</Text>
+
+        <View style={styles.tabs}>
+          <TabButton label="Find object" active={tab === "search"} onPress={() => setTab("search")} />
+          <TabButton label="Register" active={tab === "register"} onPress={() => setTab("register")} />
+        </View>
+
+        {tab === "search" ? (
+          <View style={styles.card}>
+            <Text style={styles.label}>What are you looking for?</Text>
+            <TextInput
+              accessibilityLabel="Describe the object to find"
+              style={styles.input}
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Example: shampoo I use in the shower"
+              multiline
+            />
+            <PrimaryButton label="Search registered objects" onPress={searchObjects} disabled={busy} />
+            {status === "needs_clarification" && <Text style={styles.notice}>Several objects match. Select the intended one:</Text>}
+            {status === "not_found" && <Text style={styles.notice}>No registered object matches that description.</Text>}
+            {results.map((result) => (
+              <Pressable key={result.object.id} style={styles.result} accessibilityRole="button">
+                <Text style={styles.resultTitle}>{result.object.name}</Text>
+                <Text>{result.object.description}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : (
+          <View style={styles.card}>
+            <Text style={styles.label}>Object name</Text>
+            <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="Bathroom shampoo" />
+            <Text style={styles.label}>Description</Text>
+            <TextInput style={styles.input} value={description} onChangeText={setDescription} placeholder="Blue bottle used for washing hair" multiline />
+            <Text style={styles.label}>Where or how is it used? (optional)</Text>
+            <TextInput style={styles.input} value={context} onChangeText={setContext} placeholder="In the shower" />
+            <PrimaryButton label={imageUri ? "Retake reference photo" : "Take one reference photo"} onPress={takePhoto} disabled={busy} />
+            {imageUri && <Text style={styles.success}>Reference photo captured.</Text>}
+            <PrimaryButton label="Register object" onPress={registerObject} disabled={busy} />
+          </View>
+        )}
+        {busy && <ActivityIndicator size="large" accessibilityLabel="Processing" />}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function TabButton({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+  return <Pressable onPress={onPress} style={[styles.tab, active && styles.activeTab]}><Text style={active && styles.activeTabText}>{label}</Text></Pressable>;
+}
+
+function PrimaryButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled: boolean }) {
+  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[styles.button, disabled && styles.disabled]}><Text style={styles.buttonText}>{label}</Text></Pressable>;
+}
+
+const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: "#f4f7fb" },
+  container: { padding: 24, gap: 18 },
+  title: { fontSize: 30, fontWeight: "800", color: "#12213a" },
+  subtitle: { fontSize: 17, lineHeight: 24, color: "#46566f" },
+  tabs: { flexDirection: "row", gap: 8 },
+  tab: { flex: 1, padding: 16, borderRadius: 12, backgroundColor: "#dde5f0", alignItems: "center" },
+  activeTab: { backgroundColor: "#174ea6" },
+  activeTabText: { color: "white", fontWeight: "700" },
+  card: { backgroundColor: "white", borderRadius: 18, padding: 20, gap: 12 },
+  label: { fontSize: 18, fontWeight: "700", color: "#12213a" },
+  input: { minHeight: 52, borderWidth: 2, borderColor: "#aab8cb", borderRadius: 12, padding: 12, fontSize: 17, textAlignVertical: "top" },
+  button: { minHeight: 56, justifyContent: "center", alignItems: "center", borderRadius: 12, backgroundColor: "#174ea6", padding: 12 },
+  buttonText: { color: "white", fontSize: 18, fontWeight: "700" },
+  disabled: { opacity: 0.55 },
+  notice: { fontSize: 17, color: "#7a3e00", lineHeight: 24 },
+  success: { fontSize: 17, color: "#176b34" },
+  result: { borderWidth: 2, borderColor: "#9cb5d8", borderRadius: 12, padding: 14, gap: 4 },
+  resultTitle: { fontSize: 18, fontWeight: "700" },
+});
+

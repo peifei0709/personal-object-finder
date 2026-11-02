@@ -1,0 +1,17 @@
+{
+  "name": "personal-object-finder",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev --workspace @object-finder/api",
+    "test:api": "npm test --workspace @object-finder/api",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
+

@@ -1,0 +1,9 @@
+node_modules/
+.idea/
+.expo/
+dist/
+coverage/
+.env
+data/objects.json
+npm-debug.log*
+

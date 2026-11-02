@@ -1,0 +1,88 @@
+# Personalized Object Finder
+
+An accessible mobile computer-vision system that helps blind and low-vision users locate a specific registered personal object.
+
+## Current milestone
+
+This repository contains the first vertical slice:
+
+- a text-first object registration and semantic-search API;
+- ambiguity handling when several registered objects match a request;
+- an Expo mobile interface for registration and search;
+- explicit extension points for Grounding DINO, the fine-tuned Siamese matcher, and fine-tuned Gemini guidance.
+
+The current frame-processing endpoint uses a clearly labelled mock vision adapter. It exists only to verify the mobile/backend interaction before GPU models are integrated.
+
+## Architecture
+
+```text
+Registration photo + typed description (optional speech-to-text)
+                         |
+                         v
+       Object database: ID, metadata, image, embedding
+
+Natural-language request
+          |
+          v
+Registered-object retrieval ---- ambiguous? ---> user clarification
+          |
+          v
+Selected object ID/reference embedding
+          |
+          +---------------------------+
+                                      v
+Camera frame -> Grounding DINO -> candidate crops -> Siamese matcher
+                                                    |
+                                                    v
+                              confidence/temporal application logic
+                                                    |
+                                                    v
+                           Gemini spatial guidance -> speech output
+```
+
+## Run the API
+
+```powershell
+npm install
+npm run dev:api
+```
+
+The API starts at `http://localhost:3000`. Check it with:
+
+```powershell
+Invoke-RestMethod http://localhost:3000/health
+```
+
+## Run the mobile app
+
+Set `EXPO_PUBLIC_API_URL` to the computer's LAN address, not `localhost`, when using a physical phone.
+
+```powershell
+$env:EXPO_PUBLIC_API_URL='http://192.168.1.10:3000'
+npm run start --workspace @object-finder/mobile
+```
+
+### Android Studio
+
+The generated native Android project is located at `apps/mobile/android`.
+
+1. Open Android Studio and choose **Open**.
+2. Select `E:\2026Fall\CS663\personal-object-finder\apps\mobile\android`.
+3. Wait for Gradle sync to finish.
+4. Start an emulator or connect an Android phone with USB debugging enabled.
+5. Run the `app` configuration.
+
+For the app to reach the API, start the backend first. A physical phone must use the computer's LAN IP. An Android emulator can use `http://10.0.2.2:3000`. The API URL is read from `EXPO_PUBLIC_API_URL` when the JavaScript bundle is produced.
+
+## API endpoints
+
+- `GET /health`
+- `GET /objects`
+- `POST /objects`
+- `POST /objects/search`
+- `POST /search/frame`
+
+## Repository split
+
+The course requires two final repositories. This repository is the mobile/backend repository. Training notebooks, datasets, Gemini tuning, and quantitative model evaluation should live in a separate `object-finder-models` repository.
+
