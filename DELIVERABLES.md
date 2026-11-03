@@ -25,7 +25,7 @@ Status values: `Not started`, `In progress`, `Implemented`, `Tested`, `Documente
 | --- | --- | --- |
 | Separate model repository | Implemented | [`personal-object-finder-models`](https://github.com/peifei0709/personal-object-finder-models) contains the public-data pipeline and pretrained baseline |
 | Model A training/fine-tuning | Not started | Siamese MobileNetV3 with difficult positive and hard-negative pairs |
-| Pretrained Model A baseline | Implemented | MobileNetV3 embeddings, validation threshold selection, and test metrics script; dataset run remains |
+| Pretrained Model A baseline | Tested | Six-instance Washington RGB-D pilot: 0.7653 test accuracy and 0.7282 F1 on 3,000 held-out pairs; results in the model repository |
 | Gemini fine-tuning | Not started | Marked-target scenes with concise spatial labels |
 | Base Gemini comparison | Not started | Evaluate identical held-out scenes |
 | Data preparation and split scripts | Implemented | Washington RGB-D downloader, session manifest, positive pairs, and same-category hard negatives |
