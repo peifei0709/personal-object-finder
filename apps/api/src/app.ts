@@ -3,6 +3,7 @@ import express from "express";
 import { z } from "zod";
 import { needsClarification, retrieveObjects } from "./retrieval.js";
 import { ObjectStore } from "./store.js";
+import { NotConnectedVisionAdapter, type VisionAdapter } from "./vision.js";
 
 const registerSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -22,7 +23,10 @@ const frameSchema = z.object({
   imageUri: z.string().trim().min(1).max(5_000_000),
 });
 
-export function createApp(store = new ObjectStore()) {
+export function createApp(
+  store = new ObjectStore(),
+  vision: VisionAdapter = new NotConnectedVisionAdapter(),
+) {
   const app = express();
   app.use(cors());
   app.use(express.json({ limit: "5mb" }));
@@ -64,7 +68,7 @@ export function createApp(store = new ObjectStore()) {
     });
   });
 
-  app.post("/search/frame", (request, response) => {
+  app.post("/search/frame", async (request, response) => {
     const parsed = frameSchema.safeParse(request.body);
     if (!parsed.success) {
       response.status(400).json({ error: "Invalid frame", details: parsed.error.flatten() });
@@ -76,11 +80,16 @@ export function createApp(store = new ObjectStore()) {
       return;
     }
 
-    response.status(501).json({
-      status: "model_not_connected",
-      object,
-      message: "Frame received. Connect Grounding DINO and the Siamese matcher next.",
-    });
+    try {
+      const result = await vision.processFrame({ object, imageUri: parsed.data.imageUri });
+      response.status(result.status === "model_not_connected" ? 501 : 200).json({ ...result, object });
+    } catch (error) {
+      console.error("Vision service request failed", error);
+      response.status(502).json({
+        status: "vision_service_error",
+        error: "Vision service unavailable",
+      });
+    }
   });
 
   return app;
