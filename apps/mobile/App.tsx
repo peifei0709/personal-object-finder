@@ -1,6 +1,7 @@
 import { StatusBar } from "expo-status-bar";
 import * as ImagePicker from "expo-image-picker";
-import { useState } from "react";
+import { CameraView, useCameraPermissions } from "expo-camera";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -17,6 +18,15 @@ const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:3000";
 
 type Tab = "search" | "register";
 type SearchResult = { object: { id: string; name: string; description: string }; score: number };
+type FrameResult = {
+  status: "model_not_connected" | "no_candidate" | "uncertain" | "matched" | "vision_service_error";
+  confidence?: number;
+  message?: string;
+  error?: string;
+};
+
+const FRAME_INTERVAL_MS = 1_000;
+const MATCH_CONFIDENCE = 0.85;
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("search");
@@ -29,6 +39,14 @@ export default function App() {
   const [description, setDescription] = useState("");
   const [context, setContext] = useState("");
   const [imageUri, setImageUri] = useState<string>();
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const [scanning, setScanning] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [scanMessage, setScanMessage] = useState("");
+  const [frameCount, setFrameCount] = useState(0);
+  const cameraRef = useRef<CameraView>(null);
+  const frameInFlight = useRef(false);
+  const recentEvidence = useRef<boolean[]>([]);
 
   async function capturePhoto(): Promise<string | undefined> {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
@@ -94,27 +112,75 @@ export default function App() {
 
   async function startCameraSearch() {
     if (!selectedObject) return;
-    const frame = await capturePhoto();
-    if (!frame) return;
-    setBusy(true);
-    try {
-      const response = await fetch(`${API_URL}/search/frame`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ objectId: selectedObject.id, imageUri: frame }),
-      });
-      const body = await response.json();
-      if (body.status === "model_not_connected") {
-        Alert.alert("Camera frame received", "The mobile-to-backend camera path works. Grounding DINO and Model A are the next integration step.");
-        return;
-      }
-      if (!response.ok) throw new Error(body.error ?? "Frame processing failed");
-    } catch (error) {
-      Alert.alert("Cannot process the camera frame", String(error));
-    } finally {
-      setBusy(false);
+    const permission = cameraPermission?.granted ? cameraPermission : await requestCameraPermission();
+    if (!permission.granted) {
+      Alert.alert("Camera permission needed", "Camera access is required to find objects.");
+      return;
     }
+    recentEvidence.current = [];
+    setFrameCount(0);
+    setCameraReady(false);
+    setScanMessage(`Scanning for ${selectedObject.name}. Move the camera slowly around the room.`);
+    setScanning(true);
   }
+
+  function stopCameraSearch() {
+    setScanning(false);
+    frameInFlight.current = false;
+    if (!scanMessage.startsWith("Found")) setScanMessage("Scanning stopped.");
+  }
+
+  useEffect(() => {
+    if (!scanning || !cameraReady || !selectedObject) return;
+
+    async function processFrame() {
+      if (frameInFlight.current || !cameraRef.current || !selectedObject) return;
+      frameInFlight.current = true;
+      try {
+        const photo = await cameraRef.current.takePictureAsync({ base64: true, quality: 0.35 });
+        if (!photo?.base64) throw new Error("Camera did not return image data");
+        const response = await fetch(`${API_URL}/search/frame`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            objectId: selectedObject.id,
+            imageUri: `data:image/jpeg;base64,${photo.base64}`,
+          }),
+        });
+        const body = await response.json() as FrameResult;
+        if (body.status === "model_not_connected") {
+          setScanMessage("Camera sampling works, but the vision model service is not connected yet.");
+          setScanning(false);
+          return;
+        }
+        if (!response.ok) throw new Error(body.error ?? "Frame processing failed");
+
+        setFrameCount((count) => count + 1);
+        const strongMatch = body.status === "matched" && (body.confidence ?? 0) >= MATCH_CONFIDENCE;
+        recentEvidence.current = [...recentEvidence.current, strongMatch].slice(-5);
+        const latestThree = recentEvidence.current.slice(-3);
+        const confirmations = latestThree.filter(Boolean).length;
+
+        if (latestThree.length === 3 && confirmations >= 2) {
+          setScanMessage(`Found ${selectedObject.name}. Confirmed in ${confirmations} of the last 3 frames.`);
+          setScanning(false);
+        } else if (body.status === "matched" || body.status === "uncertain") {
+          setScanMessage("Possible match. Keep the camera steady while I confirm it.");
+        } else {
+          setScanMessage("Not found yet. Continue scanning slowly or move closer.");
+        }
+      } catch (error) {
+        setScanMessage(`Scanning stopped: ${String(error)}`);
+        setScanning(false);
+      } finally {
+        frameInFlight.current = false;
+      }
+    }
+
+    void processFrame();
+    const timer = setInterval(() => void processFrame(), FRAME_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [scanning, cameraReady, selectedObject]);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -154,8 +220,27 @@ export default function App() {
                 <Text>{result.object.description}</Text>
               </Pressable>
             ))}
-            {selectedObject && (
+            {selectedObject && !scanning && (
               <PrimaryButton label={`Use camera to find ${selectedObject.name}`} onPress={startCameraSearch} disabled={busy} />
+            )}
+            {selectedObject && scanning && (
+              <View style={styles.scanner}>
+                <CameraView
+                  ref={cameraRef}
+                  style={styles.camera}
+                  facing="back"
+                  onCameraReady={() => setCameraReady(true)}
+                />
+                <PrimaryButton label="Stop scanning" onPress={stopCameraSearch} disabled={false} />
+              </View>
+            )}
+            {scanMessage && (
+              <Text
+                style={scanMessage.startsWith("Found") ? styles.success : styles.notice}
+                accessibilityLiveRegion="assertive"
+              >
+                {scanMessage} {frameCount > 0 ? `Frames processed: ${frameCount}.` : ""}
+              </Text>
             )}
           </View>
         ) : (
@@ -205,5 +290,7 @@ const styles = StyleSheet.create({
   result: { borderWidth: 2, borderColor: "#9cb5d8", borderRadius: 12, padding: 14, gap: 4 },
   selectedResult: { borderColor: "#174ea6", backgroundColor: "#e9f1ff", borderWidth: 3 },
   resultTitle: { fontSize: 18, fontWeight: "700" },
+  scanner: { gap: 12 },
+  camera: { width: "100%", aspectRatio: 3 / 4, borderRadius: 14, overflow: "hidden" },
 });
 

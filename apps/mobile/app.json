@@ -7,6 +7,12 @@
     "userInterfaceStyle": "automatic",
     "plugins": [
       [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Object Finder to scan the room for registered objects."
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "cameraPermission": "Allow Object Finder to photograph objects for registration and search."
