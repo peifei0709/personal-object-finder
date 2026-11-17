@@ -1,5 +1,7 @@
 import { StatusBar } from "expo-status-bar";
 import * as ImagePicker from "expo-image-picker";
+import * as DocumentPicker from "expo-document-picker";
+import * as FileSystem from "expo-file-system/legacy";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -74,25 +76,8 @@ export default function App() {
   }
 
   async function uploadReferencePhoto() {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert("Photo permission needed", "Photo library access is required to upload a reference image.");
-      return;
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      quality: 0.5,
-      base64: true,
-      allowsMultipleSelection: false,
-    });
-    if (!result.canceled) {
-      const asset = result.assets[0];
-      if (!asset.base64) {
-        Alert.alert("Image unavailable", "The selected image could not be prepared. Please choose another image.");
-        return;
-      }
-      setImageUri(`data:${asset.mimeType ?? "image/jpeg"};base64,${asset.base64}`);
-    }
+    const image = await chooseImageFile();
+    if (image) setImageUri(image);
   }
 
   async function takeComparisonPhoto() {
@@ -105,24 +90,9 @@ export default function App() {
   }
 
   async function uploadComparisonPhoto() {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert("Photo permission needed", "Photo library access is required to upload an image.");
-      return;
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      quality: 0.5,
-      base64: true,
-      allowsMultipleSelection: false,
-    });
-    if (!result.canceled) {
-      const asset = result.assets[0];
-      if (!asset.base64) {
-        Alert.alert("Image unavailable", "The selected image could not be prepared. Please choose another image.");
-        return;
-      }
-      setCompareImage(`data:${asset.mimeType ?? "image/jpeg"};base64,${asset.base64}`);
+    const image = await chooseImageFile();
+    if (image) {
+      setCompareImage(image);
       setBaseAnswer("");
       setTunedAnswer("");
     }
@@ -394,6 +364,26 @@ export default function App() {
       </ScrollView>
     </SafeAreaView>
   );
+}
+
+async function chooseImageFile(): Promise<string | undefined> {
+  const result = await DocumentPicker.getDocumentAsync({
+    type: ["image/jpeg", "image/png", "image/webp"],
+    copyToCacheDirectory: true,
+    multiple: false,
+  });
+  if (result.canceled) return undefined;
+
+  const asset = result.assets[0];
+  try {
+    const base64 = await FileSystem.readAsStringAsync(asset.uri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    return `data:${asset.mimeType ?? "image/jpeg"};base64,${base64}`;
+  } catch {
+    Alert.alert("Image unavailable", "The selected image could not be opened. Please choose another image.");
+    return undefined;
+  }
 }
 
 function TabButton({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
