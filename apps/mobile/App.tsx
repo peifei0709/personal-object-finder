@@ -73,6 +73,28 @@ export default function App() {
     if (photo) setImageUri(photo);
   }
 
+  async function uploadReferencePhoto() {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert("Photo permission needed", "Photo library access is required to upload a reference image.");
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      quality: 0.5,
+      base64: true,
+      allowsMultipleSelection: false,
+    });
+    if (!result.canceled) {
+      const asset = result.assets[0];
+      if (!asset.base64) {
+        Alert.alert("Image unavailable", "The selected image could not be prepared. Please choose another image.");
+        return;
+      }
+      setImageUri(`data:${asset.mimeType ?? "image/jpeg"};base64,${asset.base64}`);
+    }
+  }
+
   async function takeComparisonPhoto() {
     const photo = await capturePhoto();
     if (photo) {
@@ -325,7 +347,9 @@ export default function App() {
             <Text style={styles.label}>Where or how is it used? (optional)</Text>
             <TextInput style={styles.input} value={context} onChangeText={setContext} placeholder="In the shower" />
             <PrimaryButton label={imageUri ? "Retake reference photo" : "Take one reference photo"} onPress={takeReferencePhoto} disabled={busy} />
-            {imageUri && <Text style={styles.success}>Reference photo captured.</Text>}
+            <SecondaryButton label={imageUri ? "Choose a different reference image" : "Upload reference image"} onPress={uploadReferencePhoto} disabled={busy} />
+            {imageUri && <Image source={{ uri: imageUri }} style={styles.preview} accessibilityLabel="Object reference image" />}
+            {imageUri && <Text style={styles.success}>Reference image ready.</Text>}
             <PrimaryButton label="Register object" onPress={registerObject} disabled={busy} />
           </View>
         ) : (
