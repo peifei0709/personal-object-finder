@@ -4,6 +4,8 @@ import { z } from "zod";
 import { needsClarification, retrieveObjects } from "./retrieval.js";
 import { ObjectStore } from "./store.js";
 import { NotConnectedVisionAdapter, type VisionAdapter } from "./vision.js";
+import { type GeminiGateway, UnconfiguredGeminiGateway } from "./gemini.js";
+import { geminiTestPage } from "./geminiTestPage.js";
 
 const registerSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -23,9 +25,16 @@ const frameSchema = z.object({
   imageUri: z.string().trim().min(1).max(5_000_000),
 });
 
+const geminiSchema = z.object({
+  prompt: z.string().trim().min(1).max(1_000),
+  imageBase64: z.string().trim().min(1).max(16_000_000),
+  mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]).default("image/jpeg"),
+});
+
 export function createApp(
   store = new ObjectStore(),
   vision: VisionAdapter = new NotConnectedVisionAdapter(),
+  gemini: GeminiGateway = new UnconfiguredGeminiGateway(),
 ) {
   const app = express();
   app.use(cors());
@@ -34,6 +43,37 @@ export function createApp(
   app.get("/health", (_request, response) => {
     response.json({ status: "ok", service: "object-finder-api" });
   });
+
+  app.get("/gemini-test", (_request, response) => {
+    response.type("html").send(geminiTestPage);
+  });
+
+  async function handleGemini(
+    request: express.Request,
+    response: express.Response,
+    generate: (input: z.infer<typeof geminiSchema>) => Promise<string>,
+  ) {
+    const parsed = geminiSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: "Invalid Gemini request", details: parsed.error.flatten() });
+      return;
+    }
+    try {
+      response.json({ text: await generate(parsed.data) });
+    } catch (error) {
+      console.error("Gemini request failed", error);
+      const unavailable = error instanceof Error && error.message.includes("not configured");
+      response.status(unavailable ? 503 : 502).json({
+        error: unavailable ? "Gemini service is not configured" : "Gemini request failed",
+      });
+    }
+  }
+
+  app.post("/api/gemini", (request, response) =>
+    void handleGemini(request, response, (input) => gemini.generateBase(input)));
+
+  app.post("/api/fine-tuned-gemini", (request, response) =>
+    void handleGemini(request, response, (input) => gemini.generateTuned(input)));
 
   app.get("/objects", (_request, response) => {
     response.json({ objects: store.list() });

@@ -4,12 +4,15 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "build": "tsc --project tsconfig.build.json",
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
+    "start:prod": "node dist/server.js",
     "test": "node --import tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@google/genai": "^3.4.0",
     "cors": "^2.8.5",
     "express": "^5.1.0",
     "zod": "^4.1.12"
@@ -21,4 +24,3 @@
     "typescript": "^5.9.3"
   }
 }
-

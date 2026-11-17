@@ -7,6 +7,8 @@
   ],
   "scripts": {
     "dev:api": "npm run dev --workspace @object-finder/api",
+    "gcp-build": "npm run build --workspace @object-finder/api",
+    "start": "npm run start:prod --workspace @object-finder/api",
     "test:api": "npm test --workspace @object-finder/api",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },

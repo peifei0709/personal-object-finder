@@ -57,6 +57,19 @@ Invoke-RestMethod http://localhost:3000/health
 
 The API requires Node.js 22 or later and stores registrations in `data/objects.db` by default. Override the location with `DATABASE_PATH`. The database and local reference-image data are intentionally excluded from Git.
 
+To enable the base and fine-tuned Gemini comparison locally, authenticate Application Default Credentials and set the model configuration before starting the API:
+
+```powershell
+gcloud auth application-default login
+$env:GOOGLE_CLOUD_PROJECT='nimble-alpha-511121-q9'
+$env:VERTEX_LOCATION='us'
+$env:BASE_MODEL='gemini-3.5-flash'
+$env:TUNED_ENDPOINT='projects/847271842583/locations/us/endpoints/1530414632747925504'
+npm run dev:api
+```
+
+Open `http://localhost:3000/gemini-test` to upload a marked image and compare both models. Cloud Run uses its assigned service account instead of a downloaded service-account key.
+
 ## Run the mobile app
 
 Set `EXPO_PUBLIC_API_URL` to the computer's LAN address, not `localhost`, when using a physical phone.
@@ -85,6 +98,9 @@ For the app to reach the API, start the backend first. A physical phone must use
 - `POST /objects`
 - `POST /objects/search`
 - `POST /search/frame`
+- `POST /api/gemini` — base Gemini multimodal inference
+- `POST /api/fine-tuned-gemini` — fine-tuned Gemini multimodal inference
+- `GET /gemini-test` — browser comparison page
 
 ## Repository split
 

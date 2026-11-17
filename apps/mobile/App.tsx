@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -16,7 +17,7 @@ import {
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:3000";
 
-type Tab = "search" | "register";
+type Tab = "search" | "register" | "compare";
 type SearchResult = { object: { id: string; name: string; description: string }; score: number };
 type FrameResult = {
   status: "model_not_connected" | "no_candidate" | "uncertain" | "matched" | "vision_service_error";
@@ -39,6 +40,10 @@ export default function App() {
   const [description, setDescription] = useState("");
   const [context, setContext] = useState("");
   const [imageUri, setImageUri] = useState<string>();
+  const [compareImage, setCompareImage] = useState<string>();
+  const [comparePrompt, setComparePrompt] = useState("Where is the target object in this image?");
+  const [baseAnswer, setBaseAnswer] = useState("");
+  const [tunedAnswer, setTunedAnswer] = useState("");
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
@@ -65,6 +70,48 @@ export default function App() {
   async function takeReferencePhoto() {
     const photo = await capturePhoto();
     if (photo) setImageUri(photo);
+  }
+
+  async function takeComparisonPhoto() {
+    const photo = await capturePhoto();
+    if (photo) {
+      setCompareImage(photo);
+      setBaseAnswer("");
+      setTunedAnswer("");
+    }
+  }
+
+  async function compareGeminiModels() {
+    if (!compareImage || !comparePrompt.trim()) {
+      Alert.alert("Missing information", "Take one photo and enter a question first.");
+      return;
+    }
+    const match = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/s.exec(compareImage);
+    if (!match) {
+      Alert.alert("Photo unavailable", "Please retake the comparison photo.");
+      return;
+    }
+
+    setBusy(true);
+    setBaseAnswer("");
+    setTunedAnswer("");
+    const request = (path: string) => fetch(`${API_URL}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: comparePrompt.trim(), mimeType: match[1], imageBase64: match[2] }),
+    }).then(async (response) => {
+      const body = await response.json() as { text?: string; error?: string };
+      if (!response.ok) throw new Error(body.error ?? `Request failed (${response.status})`);
+      return body.text ?? "No answer returned.";
+    });
+
+    const [base, tuned] = await Promise.allSettled([
+      request("/api/gemini"),
+      request("/api/fine-tuned-gemini"),
+    ]);
+    setBaseAnswer(base.status === "fulfilled" ? base.value : `Error: ${base.reason}`);
+    setTunedAnswer(tuned.status === "fulfilled" ? tuned.value : `Error: ${tuned.reason}`);
+    setBusy(false);
   }
 
   async function registerObject() {
@@ -192,6 +239,7 @@ export default function App() {
         <View style={styles.tabs}>
           <TabButton label="Find object" active={tab === "search"} onPress={() => setTab("search")} />
           <TabButton label="Register" active={tab === "register"} onPress={() => setTab("register")} />
+          <TabButton label="Compare" active={tab === "compare"} onPress={() => setTab("compare")} />
         </View>
 
         {tab === "search" ? (
@@ -243,7 +291,7 @@ export default function App() {
               </Text>
             )}
           </View>
-        ) : (
+        ) : tab === "register" ? (
           <View style={styles.card}>
             <Text style={styles.label}>Object name</Text>
             <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="Bathroom shampoo" />
@@ -254,6 +302,38 @@ export default function App() {
             <PrimaryButton label={imageUri ? "Retake reference photo" : "Take one reference photo"} onPress={takeReferencePhoto} disabled={busy} />
             {imageUri && <Text style={styles.success}>Reference photo captured.</Text>}
             <PrimaryButton label="Register object" onPress={registerObject} disabled={busy} />
+          </View>
+        ) : (
+          <View style={styles.card}>
+            <Text style={styles.label}>Compare Base and Fine-tuned Gemini</Text>
+            <Text style={styles.helper}>Use the same photo and question for both models.</Text>
+            <PrimaryButton
+              label={compareImage ? "Retake comparison photo" : "Take comparison photo"}
+              onPress={takeComparisonPhoto}
+              disabled={busy}
+            />
+            {compareImage && <Image source={{ uri: compareImage }} style={styles.preview} accessibilityLabel="Comparison photo" />}
+            <Text style={styles.label}>Question for both models</Text>
+            <TextInput
+              accessibilityLabel="Question for both Gemini models"
+              style={styles.input}
+              value={comparePrompt}
+              onChangeText={setComparePrompt}
+              multiline
+            />
+            <PrimaryButton label="Run both models" onPress={compareGeminiModels} disabled={busy || !compareImage} />
+            {(baseAnswer || tunedAnswer) && (
+              <View style={styles.comparison}>
+                <View style={styles.answerCard}>
+                  <Text style={styles.answerTitle}>Base Gemini</Text>
+                  <Text style={styles.answerText}>{baseAnswer}</Text>
+                </View>
+                <View style={styles.answerCard}>
+                  <Text style={styles.answerTitle}>Fine-tuned Gemini</Text>
+                  <Text style={styles.answerText}>{tunedAnswer}</Text>
+                </View>
+              </View>
+            )}
           </View>
         )}
         {busy && <ActivityIndicator size="large" accessibilityLabel="Processing" />}
@@ -275,6 +355,7 @@ const styles = StyleSheet.create({
   container: { padding: 24, gap: 18 },
   title: { fontSize: 30, fontWeight: "800", color: "#12213a" },
   subtitle: { fontSize: 17, lineHeight: 24, color: "#46566f" },
+  helper: { fontSize: 16, lineHeight: 22, color: "#46566f" },
   tabs: { flexDirection: "row", gap: 8 },
   tab: { flex: 1, padding: 16, borderRadius: 12, backgroundColor: "#dde5f0", alignItems: "center" },
   activeTab: { backgroundColor: "#174ea6" },
@@ -292,5 +373,10 @@ const styles = StyleSheet.create({
   resultTitle: { fontSize: 18, fontWeight: "700" },
   scanner: { gap: 12 },
   camera: { width: "100%", aspectRatio: 3 / 4, borderRadius: 14, overflow: "hidden" },
+  preview: { width: "100%", aspectRatio: 4 / 3, borderRadius: 14, resizeMode: "cover" },
+  comparison: { gap: 12 },
+  answerCard: { borderWidth: 2, borderColor: "#9cb5d8", borderRadius: 12, padding: 14, gap: 6 },
+  answerTitle: { fontSize: 18, fontWeight: "800", color: "#174ea6" },
+  answerText: { fontSize: 16, lineHeight: 23, color: "#12213a" },
 });
 

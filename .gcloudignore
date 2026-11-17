@@ -1,0 +1,12 @@
+.git/
+.gitignore
+.idea/
+.expo/
+node_modules/
+**/node_modules/
+**/dist/
+**/coverage/
+**/.env
+**/data/*.db
+**/data/*.db-*
+npm-debug.log*
