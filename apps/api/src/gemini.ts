@@ -40,8 +40,12 @@ export class GoogleGeminiGateway implements GeminiGateway {
 
   private async generate(model: string, input: GeminiInput): Promise<string> {
     const prompt = [
-      "Answer the user's object-location question in one short plain-language sentence.",
-      "Describe the target relative to a visible nearby object when possible.",
+      "Give precise, practical object-location guidance for a blind or low-vision user.",
+      "Use one or two concise plain-language sentences.",
+      "Identify the target, its broad area in the image, the surface that actually supports it, and one or two visible nearby landmarks when available.",
+      "Distinguish physical support (on), proximity (next to), containment (inside), and depth (in front of or behind). Never say the target is on a landmark unless that landmark physically supports it.",
+      "Include a distinguishing visual detail when several similar objects are visible.",
+      "If the target or relationship is uncertain, say so instead of guessing.",
       "Do not return JSON, code fences, bounding boxes, or coordinates.",
       `User question: ${input.prompt}`,
     ].join("\n");
