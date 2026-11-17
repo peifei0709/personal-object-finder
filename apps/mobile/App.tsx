@@ -15,7 +15,8 @@ import {
   View,
 } from "react-native";
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:3000";
+const API_URL = process.env.EXPO_PUBLIC_API_URL
+  ?? "https://cs663-gemini-service-847271842583.us-central1.run.app";
 
 type Tab = "search" | "register" | "compare";
 type SearchResult = { object: { id: string; name: string; description: string }; score: number };
