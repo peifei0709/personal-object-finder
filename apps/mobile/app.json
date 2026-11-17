@@ -15,7 +15,8 @@
       [
         "expo-image-picker",
         {
-          "cameraPermission": "Allow Object Finder to photograph objects for registration and search."
+          "cameraPermission": "Allow Object Finder to photograph objects for registration and search.",
+          "photosPermission": "Allow Object Finder to select an image for model comparison."
         }
       ]
     ],

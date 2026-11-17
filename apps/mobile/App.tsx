@@ -82,6 +82,30 @@ export default function App() {
     }
   }
 
+  async function uploadComparisonPhoto() {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert("Photo permission needed", "Photo library access is required to upload an image.");
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      quality: 0.5,
+      base64: true,
+      allowsMultipleSelection: false,
+    });
+    if (!result.canceled) {
+      const asset = result.assets[0];
+      if (!asset.base64) {
+        Alert.alert("Image unavailable", "The selected image could not be prepared. Please choose another image.");
+        return;
+      }
+      setCompareImage(`data:${asset.mimeType ?? "image/jpeg"};base64,${asset.base64}`);
+      setBaseAnswer("");
+      setTunedAnswer("");
+    }
+  }
+
   async function compareGeminiModels() {
     if (!compareImage || !comparePrompt.trim()) {
       Alert.alert("Missing information", "Take one photo and enter a question first.");
@@ -313,6 +337,11 @@ export default function App() {
               onPress={takeComparisonPhoto}
               disabled={busy}
             />
+            <SecondaryButton
+              label={compareImage ? "Choose a different image" : "Upload from photo library"}
+              onPress={uploadComparisonPhoto}
+              disabled={busy}
+            />
             {compareImage && <Image source={{ uri: compareImage }} style={styles.preview} accessibilityLabel="Comparison photo" />}
             <Text style={styles.label}>Question for both models</Text>
             <TextInput
@@ -351,6 +380,10 @@ function PrimaryButton({ label, onPress, disabled }: { label: string; onPress: (
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[styles.button, disabled && styles.disabled]}><Text style={styles.buttonText}>{label}</Text></Pressable>;
 }
 
+function SecondaryButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled: boolean }) {
+  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[styles.secondaryButton, disabled && styles.disabled]}><Text style={styles.secondaryButtonText}>{label}</Text></Pressable>;
+}
+
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: "#f4f7fb" },
   container: { padding: 24, gap: 18 },
@@ -366,6 +399,8 @@ const styles = StyleSheet.create({
   input: { minHeight: 52, borderWidth: 2, borderColor: "#aab8cb", borderRadius: 12, padding: 12, fontSize: 17, textAlignVertical: "top" },
   button: { minHeight: 56, justifyContent: "center", alignItems: "center", borderRadius: 12, backgroundColor: "#174ea6", padding: 12 },
   buttonText: { color: "white", fontSize: 18, fontWeight: "700" },
+  secondaryButton: { minHeight: 56, justifyContent: "center", alignItems: "center", borderRadius: 12, borderWidth: 2, borderColor: "#174ea6", backgroundColor: "white", padding: 12 },
+  secondaryButtonText: { color: "#174ea6", fontSize: 18, fontWeight: "700" },
   disabled: { opacity: 0.55 },
   notice: { fontSize: 17, color: "#7a3e00", lineHeight: 24 },
   success: { fontSize: 17, color: "#176b34" },
