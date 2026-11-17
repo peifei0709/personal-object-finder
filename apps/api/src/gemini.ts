@@ -39,12 +39,18 @@ export class GoogleGeminiGateway implements GeminiGateway {
   }
 
   private async generate(model: string, input: GeminiInput): Promise<string> {
+    const prompt = [
+      "Answer the user's object-location question in one short plain-language sentence.",
+      "Describe the target relative to a visible nearby object when possible.",
+      "Do not return JSON, code fences, bounding boxes, or coordinates.",
+      `User question: ${input.prompt}`,
+    ].join("\n");
     const response = await this.client.models.generateContent({
       model,
       contents: [{
         role: "user",
         parts: [
-          { text: input.prompt },
+          { text: prompt },
           { inlineData: { mimeType: input.mimeType, data: input.imageBase64 } },
         ],
       }],
