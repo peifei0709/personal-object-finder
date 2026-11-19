@@ -6,6 +6,9 @@ node_modules/
 **/node_modules/
 **/dist/
 **/coverage/
+apps/mobile/android/.gradle/
+apps/mobile/android/build/
+apps/mobile/android/app/build/
 **/.env
 **/data/*.db
 **/data/*.db-*
