@@ -1,5 +1,6 @@
 export type RegisteredObject = {
   id: string;
+  ownerId?: string;
   name: string;
   description: string;
   category?: string;

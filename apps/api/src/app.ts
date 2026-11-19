@@ -6,6 +6,8 @@ import { ObjectStore } from "./store.js";
 import { NotConnectedVisionAdapter, type VisionAdapter } from "./vision.js";
 import { type GeminiGateway, UnconfiguredGeminiGateway } from "./gemini.js";
 import { geminiTestPage } from "./geminiTestPage.js";
+import type { DataStore } from "./dataStore.js";
+import type { RegisteredObject } from "./types.js";
 
 const registerSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -38,7 +40,7 @@ const authSchema = z.object({
 });
 
 export function createApp(
-  store = new ObjectStore(),
+  store: DataStore = new ObjectStore(),
   vision: VisionAdapter = new NotConnectedVisionAdapter(),
   gemini: GeminiGateway = new UnconfiguredGeminiGateway(),
   requireAuthentication = false,
@@ -47,8 +49,13 @@ export function createApp(
   app.use(cors());
   app.use(express.json({ limit: "25mb" }));
 
-  function objectSummary(object: ReturnType<ObjectStore["list"]>[number]) {
-    const { referenceImageUri: _legacyImage, referenceImageUris: images = [], ...summary } = object;
+  function objectSummary(object: RegisteredObject) {
+    const {
+      referenceImageUri: _legacyImage,
+      referenceImageUris: images = [],
+      ownerId: _ownerId,
+      ...summary
+    } = object;
     return { ...summary, referenceImageCount: images.length };
   }
 
@@ -65,51 +72,53 @@ export function createApp(
     return scheme?.toLowerCase() === "bearer" && token ? token : undefined;
   }
 
-  function authenticatedUser(request: express.Request) {
+  async function authenticatedUser(request: express.Request) {
     const token = bearerToken(request);
-    return token ? store.userForSession(token) : undefined;
+    return token ? await store.userForSession(token) : undefined;
   }
 
-  function requireUser(request: express.Request, response: express.Response, next: express.NextFunction) {
-    if (!requireAuthentication || authenticatedUser(request)) {
+  async function requireUser(request: express.Request, response: express.Response, next: express.NextFunction) {
+    const user = await authenticatedUser(request);
+    if (!requireAuthentication || user) {
+      response.locals.user = user;
       next();
       return;
     }
     response.status(401).json({ error: "Authentication required" });
   }
 
-  function authResponse(user: { id: string; username: string; createdAt: string }) {
-    return { user, token: store.createSession(user.id) };
+  async function authResponse(user: { id: string; username: string; createdAt: string }) {
+    return { user, token: await store.createSession(user.id) };
   }
 
-  app.post("/auth/register", (request, response) => {
+  app.post("/auth/register", async (request, response) => {
     const parsed = authSchema.safeParse(request.body);
     if (!parsed.success) {
       response.status(400).json({ error: "Invalid username or password", details: parsed.error.flatten() });
       return;
     }
-    const user = store.registerUser(parsed.data.username, parsed.data.password);
+    const user = await store.registerUser(parsed.data.username, parsed.data.password);
     if (!user) {
       response.status(409).json({ error: "Username is already taken" });
       return;
     }
-    response.status(201).json(authResponse(user));
+    response.status(201).json(await authResponse(user));
   });
 
-  app.post("/auth/login", (request, response) => {
+  app.post("/auth/login", async (request, response) => {
     const parsed = authSchema.safeParse(request.body);
     const user = parsed.success
-      ? store.authenticateUser(parsed.data.username, parsed.data.password)
+      ? await store.authenticateUser(parsed.data.username, parsed.data.password)
       : undefined;
     if (!user) {
       response.status(401).json({ error: "Invalid username or password" });
       return;
     }
-    response.json(authResponse(user));
+    response.json(await authResponse(user));
   });
 
-  app.get("/auth/me", (request, response) => {
-    const user = authenticatedUser(request);
+  app.get("/auth/me", async (request, response) => {
+    const user = await authenticatedUser(request);
     if (!user) {
       response.status(401).json({ error: "Invalid or expired session" });
       return;
@@ -117,9 +126,9 @@ export function createApp(
     response.json({ user });
   });
 
-  app.post("/auth/logout", (request, response) => {
+  app.post("/auth/logout", async (request, response) => {
     const token = bearerToken(request);
-    if (token) store.deleteSession(token);
+    if (token) await store.deleteSession(token);
     response.status(204).end();
   });
 
@@ -152,26 +161,29 @@ export function createApp(
   app.post("/api/fine-tuned-gemini", (request, response) =>
     void handleGemini(request, response, (input) => gemini.generateTuned(input)));
 
-  app.get("/objects", (_request, response) => {
-    response.json({ objects: store.list().map(objectSummary) });
+  app.get("/objects", async (_request, response) => {
+    const ownerId = response.locals.user?.id as string | undefined;
+    response.json({ objects: (await store.list(ownerId)).map(objectSummary) });
   });
 
-  app.post("/objects", (request, response) => {
+  app.post("/objects", async (request, response) => {
     const parsed = registerSchema.safeParse(request.body);
     if (!parsed.success) {
       response.status(400).json({ error: "Invalid registration", details: parsed.error.flatten() });
       return;
     }
-    response.status(201).json({ object: objectSummary(store.create(parsed.data)) });
+    const ownerId = response.locals.user?.id as string | undefined;
+    response.status(201).json({ object: objectSummary(await store.create(parsed.data, ownerId)) });
   });
 
-  app.post("/objects/search", (request, response) => {
+  app.post("/objects/search", async (request, response) => {
     const parsed = searchSchema.safeParse(request.body);
     if (!parsed.success) {
       response.status(400).json({ error: "Invalid search", details: parsed.error.flatten() });
       return;
     }
-    const results = retrieveObjects(parsed.data.query, store.list(), parsed.data.limit);
+    const ownerId = response.locals.user?.id as string | undefined;
+    const results = retrieveObjects(parsed.data.query, await store.list(ownerId), parsed.data.limit);
     response.json({
       results: results.map((result) => ({ ...result, object: objectSummary(result.object) })),
       status: results.length === 0
@@ -191,7 +203,8 @@ export function createApp(
       response.status(400).json({ error: "Invalid frame", details: parsed.error.flatten() });
       return;
     }
-    const object = store.get(parsed.data.objectId);
+    const ownerId = response.locals.user?.id as string | undefined;
+    const object = await store.get(parsed.data.objectId, ownerId);
     if (!object) {
       response.status(404).json({ error: "Registered object not found" });
       return;

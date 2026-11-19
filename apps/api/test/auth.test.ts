@@ -57,3 +57,36 @@ test("rejects duplicate usernames and protects object endpoints", async () => {
     assert.equal((await create()).status, 409);
   });
 });
+
+test("keeps registered objects isolated by account", async () => {
+  await withServer(async (url) => {
+    async function account(username: string) {
+      const response = await fetch(`${url}/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password: "password-123" }),
+      });
+      return await response.json() as { token: string };
+    }
+    const first = await account("first_user");
+    const second = await account("second_user");
+    const created = await fetch(`${url}/objects`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${first.token}` },
+      body: JSON.stringify({
+        name: "yellow cup",
+        description: "my yellow bathroom cup",
+        referenceImageUris: ["data:image/jpeg;base64,AA=="],
+      }),
+    });
+    assert.equal(created.status, 201);
+    const firstObjects = await fetch(`${url}/objects`, {
+      headers: { Authorization: `Bearer ${first.token}` },
+    }).then((response) => response.json()) as { objects: unknown[] };
+    const secondObjects = await fetch(`${url}/objects`, {
+      headers: { Authorization: `Bearer ${second.token}` },
+    }).then((response) => response.json()) as { objects: unknown[] };
+    assert.equal(firstObjects.objects.length, 1);
+    assert.equal(secondObjects.objects.length, 0);
+  });
+});

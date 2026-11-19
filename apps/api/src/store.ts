@@ -22,6 +22,7 @@ export class ObjectStore {
         context TEXT,
         reference_image_uri TEXT,
         reference_image_uris TEXT,
+        owner_id TEXT,
         created_at TEXT NOT NULL
       )
     `);
@@ -43,35 +44,42 @@ export class ObjectStore {
     if (!columns.some((column) => column.name === "reference_image_uris")) {
       this.database.exec("ALTER TABLE registered_objects ADD COLUMN reference_image_uris TEXT");
     }
+    if (!columns.some((column) => column.name === "owner_id")) {
+      this.database.exec("ALTER TABLE registered_objects ADD COLUMN owner_id TEXT");
+    }
   }
 
-  list(): RegisteredObject[] {
+  list(ownerId?: string): RegisteredObject[] {
     const rows = this.database.prepare(`
       SELECT id, name, description, category, context,
              reference_image_uri AS referenceImageUri,
              reference_image_uris AS referenceImageUrisJson,
+             owner_id AS ownerId,
              created_at AS createdAt
       FROM registered_objects
+      WHERE (? IS NULL OR owner_id = ?)
       ORDER BY created_at DESC
-    `).all();
+    `).all(ownerId ?? null, ownerId ?? null);
     return rows.map(toRegisteredObject);
   }
 
-  get(id: string): RegisteredObject | undefined {
+  get(id: string, ownerId?: string): RegisteredObject | undefined {
     const row = this.database.prepare(`
       SELECT id, name, description, category, context,
              reference_image_uri AS referenceImageUri,
              reference_image_uris AS referenceImageUrisJson,
+             owner_id AS ownerId,
              created_at AS createdAt
       FROM registered_objects
-      WHERE id = ?
-    `).get(id);
+      WHERE id = ? AND (? IS NULL OR owner_id = ?)
+    `).get(id, ownerId ?? null, ownerId ?? null);
     return row ? toRegisteredObject(row) : undefined;
   }
 
-  create(input: NewObject): RegisteredObject {
+  create(input: NewObject, ownerId?: string): RegisteredObject {
     const object: RegisteredObject = {
       id: randomUUID(),
+      ownerId,
       createdAt: new Date().toISOString(),
       ...input,
     };
@@ -84,8 +92,8 @@ export class ObjectStore {
     object.referenceImageUri = referenceImageUris[0];
     this.database.prepare(`
       INSERT INTO registered_objects (
-        id, name, description, category, context, reference_image_uri, reference_image_uris, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        id, name, description, category, context, reference_image_uri, reference_image_uris, owner_id, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       object.id,
       object.name,
@@ -94,6 +102,7 @@ export class ObjectStore {
       object.context ?? null,
       object.referenceImageUri ?? null,
       JSON.stringify(referenceImageUris),
+      ownerId ?? null,
       object.createdAt,
     );
     return object;
@@ -179,6 +188,7 @@ function toRegisteredObject(row: unknown): RegisteredObject {
   if (referenceImageUris.length === 0 && legacyReference) referenceImageUris = [legacyReference];
   return {
     id: String(value.id),
+    ownerId: value.ownerId == null ? undefined : String(value.ownerId),
     name: String(value.name),
     description: String(value.description),
     category: value.category == null ? undefined : String(value.category),
