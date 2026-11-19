@@ -2,6 +2,7 @@ import { StatusBar } from "expo-status-bar";
 import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
+import * as SecureStore from "expo-secure-store";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -21,6 +22,7 @@ const API_URL = process.env.EXPO_PUBLIC_API_URL
   ?? "https://cs663-gemini-service-847271842583.us-central1.run.app";
 
 type Tab = "search" | "register" | "compare";
+type AuthMode = "login" | "register";
 type SearchResult = { object: { id: string; name: string; description: string }; score: number };
 type FrameResult = {
   status: "model_not_connected" | "no_candidate" | "uncertain" | "matched" | "vision_service_error";
@@ -33,8 +35,15 @@ const FRAME_INTERVAL_MS = 1_000;
 const MATCH_CONFIDENCE = 0.85;
 const MIN_REFERENCE_IMAGES = 3;
 const MAX_REFERENCE_IMAGES = 5;
+const SESSION_KEY = "object-finder-session";
 
 export default function App() {
+  const [authMode, setAuthMode] = useState<AuthMode>("login");
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authToken, setAuthToken] = useState<string>();
+  const [authUsername, setAuthUsername] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authError, setAuthError] = useState("");
   const [tab, setTab] = useState<Tab>("search");
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
@@ -57,6 +66,72 @@ export default function App() {
   const cameraRef = useRef<CameraView>(null);
   const frameInFlight = useRef(false);
   const recentEvidence = useRef<boolean[]>([]);
+
+  useEffect(() => {
+    async function restoreSession() {
+      const token = await SecureStore.getItemAsync(SESSION_KEY);
+      if (!token) {
+        setAuthLoading(false);
+        return;
+      }
+      try {
+        const response = await fetch(`${API_URL}/auth/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!response.ok) throw new Error("Session expired");
+        setAuthToken(token);
+      } catch {
+        await SecureStore.deleteItemAsync(SESSION_KEY);
+      } finally {
+        setAuthLoading(false);
+      }
+    }
+    void restoreSession();
+  }, []);
+
+  function protectedHeaders() {
+    return {
+      "Content-Type": "application/json",
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+    };
+  }
+
+  async function submitAuthentication() {
+    if (authUsername.trim().length < 3 || authPassword.length < 8) {
+      setAuthError("Username must have at least 3 characters and password at least 8 characters.");
+      return;
+    }
+    setBusy(true);
+    setAuthError("");
+    try {
+      const response = await fetch(`${API_URL}/auth/${authMode}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: authUsername.trim(), password: authPassword }),
+      });
+      const body = await response.json() as { token?: string; error?: string };
+      if (!response.ok || !body.token) throw new Error(body.error ?? "Authentication failed");
+      await SecureStore.setItemAsync(SESSION_KEY, body.token);
+      setAuthToken(body.token);
+      setAuthPassword("");
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function logout() {
+    if (authToken) {
+      await fetch(`${API_URL}/auth/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${authToken}` },
+      }).catch(() => undefined);
+    }
+    await SecureStore.deleteItemAsync(SESSION_KEY);
+    setAuthToken(undefined);
+    setAuthPassword("");
+  }
 
   async function capturePhoto(): Promise<string | undefined> {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
@@ -157,7 +232,7 @@ export default function App() {
     try {
       const response = await fetch(`${API_URL}/objects`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: protectedHeaders(),
         body: JSON.stringify({
           name,
           description,
@@ -181,7 +256,7 @@ export default function App() {
     try {
       const response = await fetch(`${API_URL}/objects/search`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: protectedHeaders(),
         body: JSON.stringify({ query, limit: 3 }),
       });
       if (!response.ok) throw new Error("Search failed");
@@ -227,7 +302,7 @@ export default function App() {
         if (!photo?.base64) throw new Error("Camera did not return image data");
         const response = await fetch(`${API_URL}/search/frame`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: protectedHeaders(),
           body: JSON.stringify({
             objectId: selectedObject.id,
             imageUri: `data:image/jpeg;base64,${photo.base64}`,
@@ -268,12 +343,73 @@ export default function App() {
     return () => clearInterval(timer);
   }, [scanning, cameraReady, selectedObject]);
 
+  if (authLoading) {
+    return (
+      <SafeAreaView style={[styles.safeArea, styles.centered]}>
+        <StatusBar style="dark" />
+        <ActivityIndicator size="large" accessibilityLabel="Restoring session" />
+      </SafeAreaView>
+    );
+  }
+
+  if (!authToken) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <ScrollView contentContainerStyle={styles.authContainer} keyboardShouldPersistTaps="handled">
+          <Text style={styles.title}>Personal Object Finder</Text>
+          <Text style={styles.subtitle}>
+            {authMode === "login" ? "Sign in to find your registered objects." : "Create a simple project account."}
+          </Text>
+          <View style={styles.card}>
+            <Text style={styles.label}>Username</Text>
+            <TextInput
+              style={styles.input}
+              value={authUsername}
+              onChangeText={setAuthUsername}
+              autoCapitalize="none"
+              autoCorrect={false}
+              textContentType="username"
+              accessibilityLabel="Username"
+            />
+            <Text style={styles.label}>Password</Text>
+            <TextInput
+              style={styles.input}
+              value={authPassword}
+              onChangeText={setAuthPassword}
+              secureTextEntry
+              textContentType={authMode === "login" ? "password" : "newPassword"}
+              accessibilityLabel="Password"
+              onSubmitEditing={() => void submitAuthentication()}
+            />
+            {authError ? <Text style={styles.error}>{authError}</Text> : null}
+            <PrimaryButton
+              label={authMode === "login" ? "Sign in" : "Create account"}
+              onPress={() => void submitAuthentication()}
+              disabled={busy}
+            />
+            <SecondaryButton
+              label={authMode === "login" ? "Create a new account" : "Back to sign in"}
+              onPress={() => {
+                setAuthMode(authMode === "login" ? "register" : "login");
+                setAuthError("");
+              }}
+              disabled={busy}
+            />
+            {busy && <ActivityIndicator size="large" accessibilityLabel="Signing in" />}
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="dark" />
       <ScrollView contentContainerStyle={styles.container}>
         <Text style={styles.title}>Personal Object Finder</Text>
         <Text style={styles.subtitle}>Text input is primary. Voice input can be added as an accessibility option.</Text>
+        <SecondaryButton label="Sign out" onPress={() => void logout()} disabled={busy} />
 
         <View style={styles.tabs}>
           <TabButton label="Find object" active={tab === "search"} onPress={() => setTab("search")} />
@@ -457,6 +593,8 @@ function SecondaryButton({ label, onPress, disabled }: { label: string; onPress:
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: "#f4f7fb" },
+  centered: { justifyContent: "center", alignItems: "center" },
+  authContainer: { flexGrow: 1, justifyContent: "center", padding: 24, gap: 18 },
   container: { padding: 24, gap: 18 },
   title: { fontSize: 30, fontWeight: "800", color: "#12213a" },
   subtitle: { fontSize: 17, lineHeight: 24, color: "#46566f" },
@@ -474,6 +612,7 @@ const styles = StyleSheet.create({
   secondaryButtonText: { color: "#174ea6", fontSize: 18, fontWeight: "700" },
   disabled: { opacity: 0.55 },
   notice: { fontSize: 17, color: "#7a3e00", lineHeight: 24 },
+  error: { fontSize: 17, color: "#9b1c1c", lineHeight: 24 },
   success: { fontSize: 17, color: "#176b34" },
   result: { borderWidth: 2, borderColor: "#9cb5d8", borderRadius: 12, padding: 14, gap: 4 },
   selectedResult: { borderColor: "#174ea6", backgroundColor: "#e9f1ff", borderWidth: 3 },

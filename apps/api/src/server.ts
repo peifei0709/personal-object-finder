@@ -20,7 +20,7 @@ const gemini = cloudProject && tunedEndpoint
     )
   : new UnconfiguredGeminiGateway();
 
-createApp(new ObjectStore(databasePath), vision, gemini).listen(port, host, () => {
+createApp(new ObjectStore(databasePath), vision, gemini, true).listen(port, host, () => {
   console.log(`Object Finder API listening on http://${host}:${port}`);
   console.log(`Registered objects persist in ${databasePath}`);
 });

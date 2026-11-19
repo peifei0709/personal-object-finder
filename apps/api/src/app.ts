@@ -32,10 +32,16 @@ const geminiSchema = z.object({
   mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]).default("image/jpeg"),
 });
 
+const authSchema = z.object({
+  username: z.string().trim().min(3).max(32).regex(/^[a-zA-Z0-9_.-]+$/),
+  password: z.string().min(8).max(128),
+});
+
 export function createApp(
   store = new ObjectStore(),
   vision: VisionAdapter = new NotConnectedVisionAdapter(),
   gemini: GeminiGateway = new UnconfiguredGeminiGateway(),
+  requireAuthentication = false,
 ) {
   const app = express();
   app.use(cors());
@@ -53,6 +59,71 @@ export function createApp(
   app.get("/gemini-test", (_request, response) => {
     response.type("html").send(geminiTestPage);
   });
+
+  function bearerToken(request: express.Request): string | undefined {
+    const [scheme, token] = request.header("authorization")?.split(" ") ?? [];
+    return scheme?.toLowerCase() === "bearer" && token ? token : undefined;
+  }
+
+  function authenticatedUser(request: express.Request) {
+    const token = bearerToken(request);
+    return token ? store.userForSession(token) : undefined;
+  }
+
+  function requireUser(request: express.Request, response: express.Response, next: express.NextFunction) {
+    if (!requireAuthentication || authenticatedUser(request)) {
+      next();
+      return;
+    }
+    response.status(401).json({ error: "Authentication required" });
+  }
+
+  function authResponse(user: { id: string; username: string; createdAt: string }) {
+    return { user, token: store.createSession(user.id) };
+  }
+
+  app.post("/auth/register", (request, response) => {
+    const parsed = authSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: "Invalid username or password", details: parsed.error.flatten() });
+      return;
+    }
+    const user = store.registerUser(parsed.data.username, parsed.data.password);
+    if (!user) {
+      response.status(409).json({ error: "Username is already taken" });
+      return;
+    }
+    response.status(201).json(authResponse(user));
+  });
+
+  app.post("/auth/login", (request, response) => {
+    const parsed = authSchema.safeParse(request.body);
+    const user = parsed.success
+      ? store.authenticateUser(parsed.data.username, parsed.data.password)
+      : undefined;
+    if (!user) {
+      response.status(401).json({ error: "Invalid username or password" });
+      return;
+    }
+    response.json(authResponse(user));
+  });
+
+  app.get("/auth/me", (request, response) => {
+    const user = authenticatedUser(request);
+    if (!user) {
+      response.status(401).json({ error: "Invalid or expired session" });
+      return;
+    }
+    response.json({ user });
+  });
+
+  app.post("/auth/logout", (request, response) => {
+    const token = bearerToken(request);
+    if (token) store.deleteSession(token);
+    response.status(204).end();
+  });
+
+  app.use(["/objects", "/objects/search", "/search/frame"], requireUser);
 
   async function handleGemini(
     request: express.Request,

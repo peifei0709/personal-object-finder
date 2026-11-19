@@ -1,10 +1,11 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { RegisteredObject } from "./types.js";
 
 export type NewObject = Omit<RegisteredObject, "id" | "createdAt">;
+export type AuthUser = { id: string; username: string; createdAt: string };
 
 export class ObjectStore {
   private readonly database: DatabaseSync;
@@ -23,6 +24,20 @@ export class ObjectStore {
         reference_image_uris TEXT,
         created_at TEXT NOT NULL
       )
+    `);
+    this.database.exec(`
+      CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        password_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
     `);
     const columns = this.database.prepare("PRAGMA table_info(registered_objects)").all() as Array<{ name: string }>;
     if (!columns.some((column) => column.name === "reference_image_uris")) {
@@ -84,9 +99,69 @@ export class ObjectStore {
     return object;
   }
 
+  registerUser(username: string, password: string): AuthUser | undefined {
+    const user: AuthUser = {
+      id: randomUUID(),
+      username: username.trim(),
+      createdAt: new Date().toISOString(),
+    };
+    const salt = randomBytes(16);
+    const passwordHash = `${salt.toString("hex")}:${scryptSync(password, salt, 64).toString("hex")}`;
+    try {
+      this.database.prepare(`
+        INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)
+      `).run(user.id, user.username, passwordHash, user.createdAt);
+      return user;
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("UNIQUE constraint failed")) return undefined;
+      throw error;
+    }
+  }
+
+  authenticateUser(username: string, password: string): AuthUser | undefined {
+    const row = this.database.prepare(`
+      SELECT id, username, password_hash AS passwordHash, created_at AS createdAt
+      FROM users WHERE username = ? COLLATE NOCASE
+    `).get(username.trim()) as Record<string, unknown> | undefined;
+    if (!row) return undefined;
+    const [saltHex, expectedHex] = String(row.passwordHash).split(":");
+    const actual = scryptSync(password, Buffer.from(saltHex, "hex"), 64);
+    const expected = Buffer.from(expectedHex, "hex");
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return undefined;
+    return { id: String(row.id), username: String(row.username), createdAt: String(row.createdAt) };
+  }
+
+  createSession(userId: string): string {
+    const token = randomBytes(32).toString("base64url");
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1_000).toISOString();
+    this.database.prepare(`
+      INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)
+    `).run(hashToken(token), userId, expiresAt);
+    return token;
+  }
+
+  userForSession(token: string): AuthUser | undefined {
+    const row = this.database.prepare(`
+      SELECT users.id, users.username, users.created_at AS createdAt
+      FROM sessions JOIN users ON users.id = sessions.user_id
+      WHERE sessions.token_hash = ? AND sessions.expires_at > ?
+    `).get(hashToken(token), new Date().toISOString()) as Record<string, unknown> | undefined;
+    return row
+      ? { id: String(row.id), username: String(row.username), createdAt: String(row.createdAt) }
+      : undefined;
+  }
+
+  deleteSession(token: string): void {
+    this.database.prepare("DELETE FROM sessions WHERE token_hash = ?").run(hashToken(token));
+  }
+
   close(): void {
     this.database.close();
   }
+}
+
+function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
 }
 
 function toRegisteredObject(row: unknown): RegisteredObject {
