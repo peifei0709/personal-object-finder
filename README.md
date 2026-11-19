@@ -108,4 +108,5 @@ For the app to reach the API, start the backend first. A physical phone must use
 The course requires two final repositories. This repository is the mobile/backend repository. Training notebooks, datasets, Gemini tuning, and quantitative model evaluation should live in a separate `object-finder-models` repository.
 
 Course completion and delivery status is tracked in [DELIVERABLES.md](DELIVERABLES.md).
+The current documentation report draft is in [docs/final-report-draft.md](docs/final-report-draft.md).
 

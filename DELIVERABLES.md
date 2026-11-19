@@ -17,7 +17,7 @@ Status values: `Not started`, `In progress`, `Implemented`, `Tested`, `Documente
 | Fine-tuned Gemini integration | Implemented | Confirmed target frame is sent for tuned spatial guidance |
 | Temporal/frame acquisition strategy | Implemented | Periodic frames with two-of-three confirmation |
 | Spoken accessible guidance | Implemented | Gemini guidance is displayed and spoken with Android TTS |
-| Installation and reproduction documentation | In progress | README exists and must be expanded with model services |
+| Installation and reproduction documentation | Documented | README and report draft include local and Android setup; clean-machine check remains |
 
 ## Repository 2 - model development
 
@@ -35,22 +35,23 @@ Status values: `Not started`, `In progress`, `Implemented`, `Tested`, `Documente
 
 | Requirement | Status |
 | --- | --- |
-| Project overview and intended users | In progress |
-| Final architecture diagram and component data flow | In progress |
-| Data source, collection, annotations, splits, limitations and bias | Not started |
-| Model A specifications and comparison | Not started |
-| Fine-tuned Gemini specifications and comparison | Not started |
-| Additional model specifications | Not started |
-| Mobile GUI and accessibility specifications | In progress |
-| Cloud/backend specifications | In progress |
+| Project overview and intended users | Documented |
+| Final architecture diagram and component data flow | Documented |
+| Data source, collection, annotations, splits, limitations and bias | Documented |
+| Model A specifications and comparison | Documented |
+| Fine-tuned Gemini specifications and comparison | Documented |
+| Additional model specifications | Documented |
+| Mobile GUI and accessibility specifications | Documented; screenshots remain |
+| Cloud/backend specifications | Documented |
 | Full-system testing and error propagation | Not started |
-| Outcomes, failures and limitations | Not started |
-| Reproduction instructions | In progress |
-| Report link from Repository 1 README | Not started |
+| Outcomes, failures and limitations | In progress; model failures documented, camera trials remain |
+| Reproduction instructions | Documented; clean-machine check remains |
+| Report link from Repository 1 README | Implemented |
 
 ## Remaining final delivery items
 
 - Narrated YouTube demonstration using the actual mobile camera and previously unseen examples.
 - Final presentation: problem, users, architecture, models, data, training, application, evaluation, results, failures, and lessons.
+- Real-camera trials, response-time measurements, and failure counts by model stage.
 - GitHub Issues, project tasks, meaningful weekly commits, and identifiable contributions from every member.
 
