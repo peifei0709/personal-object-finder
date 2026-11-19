@@ -31,6 +31,8 @@ type FrameResult = {
 
 const FRAME_INTERVAL_MS = 1_000;
 const MATCH_CONFIDENCE = 0.85;
+const MIN_REFERENCE_IMAGES = 3;
+const MAX_REFERENCE_IMAGES = 5;
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("search");
@@ -42,7 +44,7 @@ export default function App() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [context, setContext] = useState("");
-  const [imageUri, setImageUri] = useState<string>();
+  const [referenceImages, setReferenceImages] = useState<string[]>([]);
   const [compareImage, setCompareImage] = useState<string>();
   const [comparePrompt, setComparePrompt] = useState("Where is the target object in this image?");
   const [baseAnswer, setBaseAnswer] = useState("");
@@ -71,13 +73,25 @@ export default function App() {
   }
 
   async function takeReferencePhoto() {
+    if (referenceImages.length >= MAX_REFERENCE_IMAGES) {
+      Alert.alert("Reference limit reached", `You can add up to ${MAX_REFERENCE_IMAGES} reference images.`);
+      return;
+    }
     const photo = await capturePhoto();
-    if (photo) setImageUri(photo);
+    if (photo) setReferenceImages((images) => [...images, photo].slice(0, MAX_REFERENCE_IMAGES));
   }
 
   async function uploadReferencePhoto() {
+    if (referenceImages.length >= MAX_REFERENCE_IMAGES) {
+      Alert.alert("Reference limit reached", `You can add up to ${MAX_REFERENCE_IMAGES} reference images.`);
+      return;
+    }
     const image = await chooseImageFile();
-    if (image) setImageUri(image);
+    if (image) setReferenceImages((images) => [...images, image].slice(0, MAX_REFERENCE_IMAGES));
+  }
+
+  function removeReferencePhoto(index: number) {
+    setReferenceImages((images) => images.filter((_, imageIndex) => imageIndex !== index));
   }
 
   async function takeComparisonPhoto() {
@@ -132,8 +146,11 @@ export default function App() {
   }
 
   async function registerObject() {
-    if (!name.trim() || !description.trim() || !imageUri) {
-      Alert.alert("Missing information", "Add a name, description, and one reference photo.");
+    if (!name.trim() || !description.trim() || referenceImages.length < MIN_REFERENCE_IMAGES) {
+      Alert.alert(
+        "Missing information",
+        `Add a name, description, and at least ${MIN_REFERENCE_IMAGES} reference images from different angles.`,
+      );
       return;
     }
     setBusy(true);
@@ -141,10 +158,15 @@ export default function App() {
       const response = await fetch(`${API_URL}/objects`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, description, context, referenceImageUri: imageUri }),
+        body: JSON.stringify({
+          name,
+          description,
+          context,
+          referenceImageUris: referenceImages,
+        }),
       });
       if (!response.ok) throw new Error("Registration failed");
-      setName(""); setDescription(""); setContext(""); setImageUri(undefined);
+      setName(""); setDescription(""); setContext(""); setReferenceImages([]);
       Alert.alert("Registered", "The object is ready to be found using a natural-language description.");
     } catch (error) {
       Alert.alert("Cannot reach the server", String(error));
@@ -316,11 +338,46 @@ export default function App() {
             <TextInput style={styles.input} value={description} onChangeText={setDescription} placeholder="Blue bottle used for washing hair" multiline />
             <Text style={styles.label}>Where or how is it used? (optional)</Text>
             <TextInput style={styles.input} value={context} onChangeText={setContext} placeholder="In the shower" />
-            <PrimaryButton label={imageUri ? "Retake reference photo" : "Take one reference photo"} onPress={takeReferencePhoto} disabled={busy} />
-            <SecondaryButton label={imageUri ? "Choose a different reference image" : "Upload reference image"} onPress={uploadReferencePhoto} disabled={busy} />
-            {imageUri && <Image source={{ uri: imageUri }} style={styles.preview} accessibilityLabel="Object reference image" />}
-            {imageUri && <Text style={styles.success}>Reference image ready.</Text>}
-            <PrimaryButton label="Register object" onPress={registerObject} disabled={busy} />
+            <Text style={styles.helper}>
+              Add 3–5 views: front, left, right, top, or the angle normally seen in the room.
+            </Text>
+            <PrimaryButton
+              label={`Take reference photo (${referenceImages.length}/${MAX_REFERENCE_IMAGES})`}
+              onPress={takeReferencePhoto}
+              disabled={busy || referenceImages.length >= MAX_REFERENCE_IMAGES}
+            />
+            <SecondaryButton
+              label="Upload reference image"
+              onPress={uploadReferencePhoto}
+              disabled={busy || referenceImages.length >= MAX_REFERENCE_IMAGES}
+            />
+            {referenceImages.length > 0 && (
+              <ScrollView horizontal contentContainerStyle={styles.referenceStrip}>
+                {referenceImages.map((uri, index) => (
+                  <View key={index} style={styles.referenceThumbWrap}>
+                    <Image source={{ uri }} style={styles.referenceThumb} accessibilityLabel={`Reference view ${index + 1}`} />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove reference view ${index + 1}`}
+                      onPress={() => removeReferencePhoto(index)}
+                      style={styles.removeReference}
+                    >
+                      <Text style={styles.removeReferenceText}>Remove</Text>
+                    </Pressable>
+                  </View>
+                ))}
+              </ScrollView>
+            )}
+            <Text style={referenceImages.length >= MIN_REFERENCE_IMAGES ? styles.success : styles.notice}>
+              {referenceImages.length >= MIN_REFERENCE_IMAGES
+                ? `${referenceImages.length} reference views ready.`
+                : `${MIN_REFERENCE_IMAGES - referenceImages.length} more reference view(s) required.`}
+            </Text>
+            <PrimaryButton
+              label="Register object"
+              onPress={registerObject}
+              disabled={busy || referenceImages.length < MIN_REFERENCE_IMAGES}
+            />
           </View>
         ) : (
           <View style={styles.card}>
@@ -424,6 +481,11 @@ const styles = StyleSheet.create({
   scanner: { gap: 12 },
   camera: { width: "100%", aspectRatio: 3 / 4, borderRadius: 14, overflow: "hidden" },
   preview: { width: "100%", aspectRatio: 4 / 3, borderRadius: 14, resizeMode: "cover" },
+  referenceStrip: { gap: 10, paddingVertical: 4 },
+  referenceThumbWrap: { width: 132, gap: 6 },
+  referenceThumb: { width: 132, height: 104, borderRadius: 10, resizeMode: "cover" },
+  removeReference: { minHeight: 38, justifyContent: "center", alignItems: "center", borderRadius: 9, backgroundColor: "#fbe9e7" },
+  removeReferenceText: { color: "#9b1c1c", fontWeight: "700" },
   comparison: { gap: 12 },
   answerCard: { borderWidth: 2, borderColor: "#9cb5d8", borderRadius: 12, padding: 14, gap: 6 },
   answerTitle: { fontSize: 18, fontWeight: "800", color: "#174ea6" },

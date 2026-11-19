@@ -13,6 +13,7 @@ const registerSchema = z.object({
   category: z.string().trim().max(100).optional(),
   context: z.string().trim().max(200).optional(),
   referenceImageUri: z.string().trim().max(5_000_000).optional(),
+  referenceImageUris: z.array(z.string().trim().min(1).max(5_000_000)).min(1).max(5).optional(),
 });
 
 const searchSchema = z.object({
@@ -38,7 +39,12 @@ export function createApp(
 ) {
   const app = express();
   app.use(cors());
-  app.use(express.json({ limit: "5mb" }));
+  app.use(express.json({ limit: "25mb" }));
+
+  function objectSummary(object: ReturnType<ObjectStore["list"]>[number]) {
+    const { referenceImageUri: _legacyImage, referenceImageUris: images = [], ...summary } = object;
+    return { ...summary, referenceImageCount: images.length };
+  }
 
   app.get("/health", (_request, response) => {
     response.json({ status: "ok", service: "object-finder-api" });
@@ -76,7 +82,7 @@ export function createApp(
     void handleGemini(request, response, (input) => gemini.generateTuned(input)));
 
   app.get("/objects", (_request, response) => {
-    response.json({ objects: store.list() });
+    response.json({ objects: store.list().map(objectSummary) });
   });
 
   app.post("/objects", (request, response) => {
@@ -85,7 +91,7 @@ export function createApp(
       response.status(400).json({ error: "Invalid registration", details: parsed.error.flatten() });
       return;
     }
-    response.status(201).json({ object: store.create(parsed.data) });
+    response.status(201).json({ object: objectSummary(store.create(parsed.data)) });
   });
 
   app.post("/objects/search", (request, response) => {
@@ -96,7 +102,7 @@ export function createApp(
     }
     const results = retrieveObjects(parsed.data.query, store.list(), parsed.data.limit);
     response.json({
-      results,
+      results: results.map((result) => ({ ...result, object: objectSummary(result.object) })),
       status: results.length === 0
         ? "not_found"
         : needsClarification(results)

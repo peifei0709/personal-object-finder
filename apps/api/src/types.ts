@@ -4,6 +4,8 @@ export type RegisteredObject = {
   description: string;
   category?: string;
   context?: string;
+  referenceImageUris?: string[];
+  /** Legacy first reference image retained for backward compatibility. */
   referenceImageUri?: string;
   createdAt: string;
 };

@@ -20,15 +20,21 @@ export class ObjectStore {
         category TEXT,
         context TEXT,
         reference_image_uri TEXT,
+        reference_image_uris TEXT,
         created_at TEXT NOT NULL
       )
     `);
+    const columns = this.database.prepare("PRAGMA table_info(registered_objects)").all() as Array<{ name: string }>;
+    if (!columns.some((column) => column.name === "reference_image_uris")) {
+      this.database.exec("ALTER TABLE registered_objects ADD COLUMN reference_image_uris TEXT");
+    }
   }
 
   list(): RegisteredObject[] {
     const rows = this.database.prepare(`
       SELECT id, name, description, category, context,
              reference_image_uri AS referenceImageUri,
+             reference_image_uris AS referenceImageUrisJson,
              created_at AS createdAt
       FROM registered_objects
       ORDER BY created_at DESC
@@ -40,6 +46,7 @@ export class ObjectStore {
     const row = this.database.prepare(`
       SELECT id, name, description, category, context,
              reference_image_uri AS referenceImageUri,
+             reference_image_uris AS referenceImageUrisJson,
              created_at AS createdAt
       FROM registered_objects
       WHERE id = ?
@@ -53,10 +60,17 @@ export class ObjectStore {
       createdAt: new Date().toISOString(),
       ...input,
     };
+    const referenceImageUris = object.referenceImageUris?.length
+      ? object.referenceImageUris
+      : object.referenceImageUri
+        ? [object.referenceImageUri]
+        : [];
+    object.referenceImageUris = referenceImageUris;
+    object.referenceImageUri = referenceImageUris[0];
     this.database.prepare(`
       INSERT INTO registered_objects (
-        id, name, description, category, context, reference_image_uri, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        id, name, description, category, context, reference_image_uri, reference_image_uris, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       object.id,
       object.name,
@@ -64,6 +78,7 @@ export class ObjectStore {
       object.category ?? null,
       object.context ?? null,
       object.referenceImageUri ?? null,
+      JSON.stringify(referenceImageUris),
       object.createdAt,
     );
     return object;
@@ -76,13 +91,25 @@ export class ObjectStore {
 
 function toRegisteredObject(row: unknown): RegisteredObject {
   const value = row as Record<string, unknown>;
+  let referenceImageUris: string[] = [];
+  if (value.referenceImageUrisJson != null) {
+    try {
+      const parsed = JSON.parse(String(value.referenceImageUrisJson));
+      if (Array.isArray(parsed)) referenceImageUris = parsed.map(String).filter(Boolean).slice(0, 5);
+    } catch {
+      referenceImageUris = [];
+    }
+  }
+  const legacyReference = value.referenceImageUri == null ? undefined : String(value.referenceImageUri);
+  if (referenceImageUris.length === 0 && legacyReference) referenceImageUris = [legacyReference];
   return {
     id: String(value.id),
     name: String(value.name),
     description: String(value.description),
     category: value.category == null ? undefined : String(value.category),
     context: value.context == null ? undefined : String(value.context),
-    referenceImageUri: value.referenceImageUri == null ? undefined : String(value.referenceImageUri),
+    referenceImageUris,
+    referenceImageUri: referenceImageUris[0],
     createdAt: String(value.createdAt),
   };
 }
