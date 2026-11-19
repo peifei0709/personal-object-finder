@@ -4,21 +4,20 @@ An accessible mobile computer-vision system that helps blind and low-vision user
 
 ## Current milestone
 
-This repository contains the first vertical slice:
+This repository contains an integrated cloud/mobile system:
 
 - a text-first object registration and semantic-search API;
 - ambiguity handling when several registered objects match a request;
-- persistent SQLite storage for registered objects;
+- account-scoped Firestore metadata and private Cloud Storage reference images;
 - an Expo mobile interface for registration and search;
 - selection of a retrieved object followed by real camera-frame acquisition;
-- explicit extension points for Grounding DINO, the fine-tuned Siamese matcher, and fine-tuned Gemini guidance.
-
-The current frame-processing endpoint uses a clearly labelled mock vision adapter. It exists only to verify the mobile/backend interaction before GPU models are integrated.
+- Cloud Run Grounding DINO candidate detection and fine-tuned MobileNetV3/Siamese matching;
+- temporal confirmation followed by fine-tuned Gemini spatial guidance and spoken output.
 
 ## Architecture
 
 ```text
-Registration photo + typed description (optional speech-to-text)
+One required registration photo + optional extra views + typed description
                          |
                          v
        Object database: ID, metadata, image, embedding
@@ -55,7 +54,7 @@ The API starts at `http://localhost:3000`. Check it with:
 Invoke-RestMethod http://localhost:3000/health
 ```
 
-The API requires Node.js 22 or later and stores registrations in `data/objects.db` by default. Override the location with `DATABASE_PATH`. The database and local reference-image data are intentionally excluded from Git.
+The API requires Node.js 22 or later. Local development uses `data/objects.db`. Cloud Run uses Firestore when `OBJECT_IMAGE_BUCKET` is set and stores private registration images in that Cloud Storage bucket.
 
 To enable the base and fine-tuned Gemini comparison locally, authenticate Application Default Credentials and set the model configuration before starting the API:
 
@@ -98,6 +97,8 @@ For the app to reach the API, start the backend first. A physical phone must use
 - `POST /objects`
 - `POST /objects/search`
 - `POST /search/frame`
+- `POST /search/guidance` — fine-tuned Gemini guidance after temporal match confirmation
+- `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `POST /auth/logout`
 - `POST /api/gemini` — base Gemini multimodal inference
 - `POST /api/fine-tuned-gemini` — fine-tuned Gemini multimodal inference
 - `GET /gemini-test` — browser comparison page

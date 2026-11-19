@@ -82,3 +82,33 @@ test("serves the browser comparison page", async (context) => {
   assert.match(html, /Base vs Fine-Tuned Gemini/);
   assert.match(html, /\/api\/fine-tuned-gemini/);
 });
+
+test("generates tuned Gemini guidance for a confirmed matched object", async (context) => {
+  let received: GeminiInput | undefined;
+  const gemini: GeminiGateway = {
+    async generateBase() { return ""; },
+    async generateTuned(input) { received = input; return "The cup is beside the sink."; },
+  };
+  const store = new ObjectStore();
+  context.after(() => store.close());
+  const object = store.create({ name: "yellow cup", description: "small yellow bathroom cup" });
+  const server = createApp(store, new NotConnectedVisionAdapter(), gemini).listen(0, "127.0.0.1");
+  context.after(() => server.close());
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const port = (server.address() as AddressInfo).port;
+
+  const response = await fetch(`http://127.0.0.1:${port}/search/guidance`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      objectId: object.id,
+      imageUri: "data:image/jpeg;base64,aW1hZ2U=",
+      box: [10, 20, 100, 140],
+    }),
+  });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { guidance: "The cup is beside the sink." });
+  assert.match(received?.prompt ?? "", /yellow cup/);
+  assert.match(received?.prompt ?? "", /10, 20, 100, 140/);
+});

@@ -28,6 +28,12 @@ const frameSchema = z.object({
   imageUri: z.string().trim().min(1).max(5_000_000),
 });
 
+const guidanceSchema = z.object({
+  objectId: z.string().uuid(),
+  imageUri: z.string().trim().min(1).max(5_000_000),
+  box: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+});
+
 const geminiSchema = z.object({
   prompt: z.string().trim().min(1).max(1_000),
   imageBase64: z.string().trim().min(1).max(16_000_000),
@@ -132,7 +138,7 @@ export function createApp(
     response.status(204).end();
   });
 
-  app.use(["/objects", "/objects/search", "/search/frame"], requireUser);
+  app.use(["/objects", "/objects/search", "/search/frame", "/search/guidance"], requireUser);
 
   async function handleGemini(
     request: express.Request,
@@ -219,6 +225,42 @@ export function createApp(
         status: "vision_service_error",
         error: "Vision service unavailable",
       });
+    }
+  });
+
+  app.post("/search/guidance", async (request, response) => {
+    const parsed = guidanceSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: "Invalid guidance request", details: parsed.error.flatten() });
+      return;
+    }
+    const ownerId = response.locals.user?.id as string | undefined;
+    const object = await store.get(parsed.data.objectId, ownerId);
+    if (!object) {
+      response.status(404).json({ error: "Registered object not found" });
+      return;
+    }
+    const image = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/s.exec(parsed.data.imageUri);
+    if (!image) {
+      response.status(400).json({ error: "A JPEG, PNG, or WebP camera image is required" });
+      return;
+    }
+    const [left, top, right, bottom] = parsed.data.box.map((value) => Math.round(value));
+    try {
+      const guidance = await gemini.generateTuned({
+        prompt: [
+          `The confirmed target is the user's registered object named "${object.name}".`,
+          `Description: ${object.description}.`,
+          `The detector located it at pixel box [${left}, ${top}, ${right}, ${bottom}].`,
+          "Describe its practical location using visible surfaces and nearby landmarks. Do not mention coordinates.",
+        ].join(" "),
+        mimeType: image[1] as "image/jpeg" | "image/png" | "image/webp",
+        imageBase64: image[2],
+      });
+      response.json({ guidance });
+    } catch (error) {
+      console.error("Gemini guidance failed", error);
+      response.status(502).json({ error: "Location guidance unavailable" });
     }
   });
 

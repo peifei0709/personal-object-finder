@@ -6,17 +6,17 @@ Status values: `Not started`, `In progress`, `Implemented`, `Tested`, `Documente
 
 | Requirement | Status | Evidence / next action |
 | --- | --- | --- |
-| Functional Android application | Tested | Android emulator build and launch verified on 2026-11-02 |
+| Functional Android application | Tested | Android emulator build and launch verified; final real-phone test remains |
 | Real camera acquisition | Implemented | Registration and search-frame capture implemented; real-phone testing remains |
 | User task control and processing state | Implemented | Search/register controls and processing indicator |
-| Result and graceful recovery UI | In progress | Retrieval ambiguity and not-found states exist; model confidence recovery remains |
+| Result and graceful recovery UI | Implemented | Ambiguity, not-found, uncertain match, and guidance failure states |
 | Registered-object retrieval and ambiguity resolution | Implemented | Weighted text retrieval; semantic embedding evaluation remains |
-| Persistent registered-object storage | Implemented | SQLite-backed object store |
-| Grounding DINO integration | Not started | Implement candidate detection service and candidate-recall evaluation |
-| Fine-tuned Model A integration | Not started | Begin with pretrained MobileNetV3 baseline |
-| Fine-tuned Gemini integration | Not started | Define guidance vocabulary and tuning data |
-| Temporal/frame acquisition strategy | In progress | Single search-frame path exists; periodic sampling and five-frame history remain |
-| Spoken accessible guidance | Not started | Add Android text-to-speech after guidance integration |
+| Persistent registered-object storage | Tested | Account-scoped Firestore records and private Cloud Storage photos |
+| Grounding DINO integration | Implemented | Cloud Run service works; candidate-recall evaluation remains |
+| Fine-tuned Model A integration | Implemented | Siamese MobileNetV3 selects Grounding DINO candidates |
+| Fine-tuned Gemini integration | Implemented | Confirmed target frame is sent for tuned spatial guidance |
+| Temporal/frame acquisition strategy | Implemented | Periodic frames with two-of-three confirmation |
+| Spoken accessible guidance | Implemented | Gemini guidance is displayed and spoken with Android TTS |
 | Installation and reproduction documentation | In progress | README exists and must be expanded with model services |
 
 ## Repository 2 - model development
@@ -24,12 +24,12 @@ Status values: `Not started`, `In progress`, `Implemented`, `Tested`, `Documente
 | Requirement | Status | Evidence / next action |
 | --- | --- | --- |
 | Separate model repository | Implemented | [`personal-object-finder-models`](https://github.com/peifei0709/personal-object-finder-models) contains the public-data pipeline and pretrained baseline |
-| Model A training/fine-tuning | Not started | Siamese MobileNetV3 with difficult positive and hard-negative pairs |
+| Model A training/fine-tuning | Tested | Staged fine-tuning pilot complete; final phone-condition evaluation remains |
 | Pretrained Model A baseline | Tested | Six-instance Washington RGB-D pilot: 0.7653 test accuracy and 0.7282 F1 on 3,000 held-out pairs; results in the model repository |
-| Gemini fine-tuning | Not started | Marked-target scenes with concise spatial labels |
-| Base Gemini comparison | Not started | Evaluate identical held-out scenes |
+| Gemini fine-tuning | Tested | Vertex AI tuned endpoint and held-out evaluation results recorded |
+| Base Gemini comparison | Tested | Base and tuned Gemini evaluated on the same guidance-v2 split |
 | Data preparation and split scripts | Implemented | Washington RGB-D downloader, session manifest, positive pairs, and same-category hard negatives |
-| Quantitative model evaluation | Not started | Accuracy, precision, recall, F1, curves, successes and failures |
+| Quantitative model evaluation | In progress | Model metrics exist; real-camera success/failure analysis remains |
 
 ## Documentation report PDF
 

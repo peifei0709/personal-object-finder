@@ -3,6 +3,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import * as SecureStore from "expo-secure-store";
+import * as Speech from "expo-speech";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -27,13 +28,14 @@ type SearchResult = { object: { id: string; name: string; description: string };
 type FrameResult = {
   status: "model_not_connected" | "no_candidate" | "uncertain" | "matched" | "vision_service_error";
   confidence?: number;
+  box?: [number, number, number, number];
   message?: string;
   error?: string;
 };
 
 const FRAME_INTERVAL_MS = 1_000;
 const MATCH_CONFIDENCE = 0.85;
-const MIN_REFERENCE_IMAGES = 3;
+const MIN_REFERENCE_IMAGES = 1;
 const MAX_REFERENCE_IMAGES = 5;
 const SESSION_KEY = "object-finder-session";
 
@@ -66,6 +68,7 @@ export default function App() {
   const cameraRef = useRef<CameraView>(null);
   const frameInFlight = useRef(false);
   const recentEvidence = useRef<boolean[]>([]);
+  const latestMatch = useRef<{ imageUri: string; box: [number, number, number, number] } | undefined>(undefined);
 
   useEffect(() => {
     async function restoreSession() {
@@ -122,6 +125,7 @@ export default function App() {
   }
 
   async function logout() {
+    await Speech.stop();
     if (authToken) {
       await fetch(`${API_URL}/auth/logout`, {
         method: "POST",
@@ -224,7 +228,7 @@ export default function App() {
     if (!name.trim() || !description.trim() || referenceImages.length < MIN_REFERENCE_IMAGES) {
       Alert.alert(
         "Missing information",
-        `Add a name, description, and at least ${MIN_REFERENCE_IMAGES} reference images from different angles.`,
+        "Add a name, description, and one reference image. Extra angles are optional.",
       );
       return;
     }
@@ -279,6 +283,8 @@ export default function App() {
       return;
     }
     recentEvidence.current = [];
+    latestMatch.current = undefined;
+    await Speech.stop();
     setFrameCount(0);
     setCameraReady(false);
     setScanMessage(`Scanning for ${selectedObject.name}. Move the camera slowly around the room.`);
@@ -289,6 +295,26 @@ export default function App() {
     setScanning(false);
     frameInFlight.current = false;
     if (!scanMessage.startsWith("Found")) setScanMessage("Scanning stopped.");
+  }
+
+  async function requestLocationGuidance(match: { imageUri: string; box: [number, number, number, number] }) {
+    if (!selectedObject) return;
+    try {
+      const response = await fetch(`${API_URL}/search/guidance`, {
+        method: "POST",
+        headers: protectedHeaders(),
+        body: JSON.stringify({ objectId: selectedObject.id, imageUri: match.imageUri, box: match.box }),
+      });
+      const body = await response.json() as { guidance?: string; error?: string };
+      if (!response.ok || !body.guidance) throw new Error(body.error ?? "Guidance unavailable");
+      const message = `Found ${selectedObject.name}. ${body.guidance}`;
+      setScanMessage(message);
+      Speech.speak(body.guidance, { rate: 0.9, language: "en-US" });
+    } catch {
+      const message = `Found ${selectedObject.name}, but detailed location guidance is unavailable.`;
+      setScanMessage(message);
+      Speech.speak(message, { rate: 0.9, language: "en-US" });
+    }
   }
 
   useEffect(() => {
@@ -317,14 +343,17 @@ export default function App() {
         if (!response.ok) throw new Error(body.error ?? "Frame processing failed");
 
         setFrameCount((count) => count + 1);
+        const imageUri = `data:image/jpeg;base64,${photo.base64}`;
         const strongMatch = body.status === "matched" && (body.confidence ?? 0) >= MATCH_CONFIDENCE;
+        if (strongMatch && body.box) latestMatch.current = { imageUri, box: body.box };
         recentEvidence.current = [...recentEvidence.current, strongMatch].slice(-5);
         const latestThree = recentEvidence.current.slice(-3);
         const confirmations = latestThree.filter(Boolean).length;
 
         if (latestThree.length === 3 && confirmations >= 2) {
-          setScanMessage(`Found ${selectedObject.name}. Confirmed in ${confirmations} of the last 3 frames.`);
+          setScanMessage(`Found ${selectedObject.name}. Getting location guidance...`);
           setScanning(false);
+          if (latestMatch.current) void requestLocationGuidance(latestMatch.current);
         } else if (body.status === "matched" || body.status === "uncertain") {
           setScanMessage("Possible match. Keep the camera steady while I confirm it.");
         } else {
@@ -475,7 +504,7 @@ export default function App() {
             <Text style={styles.label}>Where or how is it used? (optional)</Text>
             <TextInput style={styles.input} value={context} onChangeText={setContext} placeholder="In the shower" />
             <Text style={styles.helper}>
-              Add 3–5 views: front, left, right, top, or the angle normally seen in the room.
+              One photo is enough. Extra angles are optional and may improve matching.
             </Text>
             <PrimaryButton
               label={`Take reference photo (${referenceImages.length}/${MAX_REFERENCE_IMAGES})`}
@@ -506,7 +535,7 @@ export default function App() {
             )}
             <Text style={referenceImages.length >= MIN_REFERENCE_IMAGES ? styles.success : styles.notice}>
               {referenceImages.length >= MIN_REFERENCE_IMAGES
-                ? `${referenceImages.length} reference views ready.`
+                ? `${referenceImages.length} reference photo${referenceImages.length === 1 ? "" : "s"} ready.`
                 : `${MIN_REFERENCE_IMAGES - referenceImages.length} more reference view(s) required.`}
             </Text>
             <PrimaryButton
