@@ -138,7 +138,7 @@ export function createApp(
     response.status(204).end();
   });
 
-  app.use(["/objects", "/objects/search", "/search/frame", "/search/guidance"], requireUser);
+  app.use(["/objects", "/objects/search", "/search/frame", "/search/locate", "/search/guidance", "/vision/status"], requireUser);
 
   async function handleGemini(
     request: express.Request,
@@ -167,9 +167,31 @@ export function createApp(
   app.post("/api/fine-tuned-gemini", (request, response) =>
     void handleGemini(request, response, (input) => gemini.generateTuned(input)));
 
+  app.get("/vision/status", async (_request, response) => {
+    const status = await vision.status();
+    response.status(status === "error" ? 503 : 200).json({ status });
+  });
+
   app.get("/objects", async (_request, response) => {
     const ownerId = response.locals.user?.id as string | undefined;
     response.json({ objects: (await store.list(ownerId)).map(objectSummary) });
+  });
+
+  app.get("/objects/:id/reference-images/:index", async (request, response) => {
+    const id = z.string().uuid().safeParse(request.params.id);
+    const index = z.coerce.number().int().min(0).max(4).safeParse(request.params.index);
+    if (!id.success || !index.success) {
+      response.status(400).json({ error: "Invalid reference image request" });
+      return;
+    }
+    const ownerId = response.locals.user?.id as string | undefined;
+    const image = await store.getReferenceImage(id.data, index.data, ownerId);
+    if (!image) {
+      response.status(404).json({ error: "Reference image not found" });
+      return;
+    }
+    response.set("Cache-Control", "private, max-age=300");
+    response.type(image.mimeType).send(image.data);
   });
 
   app.post("/objects", async (request, response) => {
@@ -228,6 +250,49 @@ export function createApp(
     }
   });
 
+  app.post("/search/locate", async (request, response) => {
+    const parsed = frameSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: "Invalid fallback location request", details: parsed.error.flatten() });
+      return;
+    }
+    if (!gemini.locateBase) {
+      response.status(501).json({ error: "Gemini location fallback is not configured" });
+      return;
+    }
+    const ownerId = response.locals.user?.id as string | undefined;
+    const object = await store.get(parsed.data.objectId, ownerId);
+    if (!object) {
+      response.status(404).json({ error: "Registered object not found" });
+      return;
+    }
+    const image = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/s.exec(parsed.data.imageUri);
+    if (!image) {
+      response.status(400).json({ error: "A JPEG, PNG, or WebP camera image is required" });
+      return;
+    }
+    const reference = await store.getReferenceImage(object.id, 0, ownerId);
+    if (!reference) {
+      response.status(409).json({ error: "The object has no stored reference image" });
+      return;
+    }
+    try {
+      const location = await gemini.locateBase({
+        prompt: `Name: ${object.name}. Description: ${object.description}.`,
+        imageBase64: image[2],
+        mimeType: image[1] as "image/jpeg" | "image/png" | "image/webp",
+        referenceImageBase64: reference.data.toString("base64"),
+        referenceMimeType: reference.mimeType as "image/jpeg" | "image/png" | "image/webp",
+      });
+      response.json(location
+        ? { status: "matched", ...location, source: "gemini_fallback" }
+        : { status: "no_candidate", source: "gemini_fallback" });
+    } catch (error) {
+      console.error("Gemini location fallback failed", error);
+      response.status(502).json({ error: "Gemini location fallback unavailable" });
+    }
+  });
+
   app.post("/search/guidance", async (request, response) => {
     const parsed = guidanceSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -247,7 +312,8 @@ export function createApp(
     }
     const [left, top, right, bottom] = parsed.data.box.map((value) => Math.round(value));
     try {
-      const guidance = await gemini.generateTuned({
+      const referenceImage = await store.getReferenceImage(object.id, 0, ownerId);
+      const input = {
         prompt: [
           `The confirmed target is the user's registered object named "${object.name}".`,
           `Description: ${object.description}.`,
@@ -256,8 +322,33 @@ export function createApp(
         ].join(" "),
         mimeType: image[1] as "image/jpeg" | "image/png" | "image/webp",
         imageBase64: image[2],
-      });
-      response.json({ guidance });
+        box: parsed.data.box,
+      } as const;
+      const [broadGuidance, detailedGuidance] = await Promise.all([
+        gemini.generateTuned(input),
+        gemini.generateBase({
+          ...input,
+          guidanceStyle: "detailed",
+          ...(referenceImage ? {
+            referenceImageBase64: referenceImage.data.toString("base64"),
+            referenceMimeType: referenceImage.mimeType as "image/jpeg" | "image/png" | "image/webp",
+          } : {}),
+        }),
+      ]);
+      const mismatch = /^MISMATCH\s*:/i.test(detailedGuidance);
+      const cleanedDetail = detailedGuidance.replace(/^(?:MATCH|MISMATCH)\s*:\s*/i, "").trim();
+      if (mismatch) {
+        response.json({
+          guidance: `Possible detection error. ${cleanedDetail} Please scan the object again from another angle.`,
+          verification: "mismatch",
+        });
+        return;
+      }
+      const guidance = [broadGuidance, cleanedDetail]
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .join(" ");
+      response.json({ guidance, verification: referenceImage ? "match" : "unverified" });
     } catch (error) {
       console.error("Gemini guidance failed", error);
       response.status(502).json({ error: "Location guidance unavailable" });

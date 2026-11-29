@@ -32,6 +32,18 @@ export class FirestoreStore implements DataStore {
     return toRegisteredObject(document.id, document.data() ?? {});
   }
 
+  async getReferenceImage(id: string, index: number, ownerId?: string): Promise<{ data: Buffer; mimeType: string } | undefined> {
+    const object = await this.get(id, ownerId);
+    const uri = object?.referenceImageUris?.[index];
+    const match = uri && /^gs:\/\/([^/]+)\/(.+)$/.exec(uri);
+    if (!match || match[1] !== this.imageBucket) return undefined;
+    const file = this.storage.bucket(match[1]).file(match[2]);
+    const [exists] = await file.exists();
+    if (!exists) return undefined;
+    const [[data], [metadata]] = await Promise.all([file.download(), file.getMetadata()]);
+    return { data, mimeType: metadata.contentType ?? "image/jpeg" };
+  }
+
   async create(input: NewObject, ownerId?: string): Promise<RegisteredObject> {
     if (!ownerId) throw new Error("An owner is required for cloud object registration");
     const id = randomUUID();

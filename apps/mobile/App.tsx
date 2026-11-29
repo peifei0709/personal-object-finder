@@ -22,9 +22,10 @@ import {
 const API_URL = process.env.EXPO_PUBLIC_API_URL
   ?? "https://cs663-gemini-service-847271842583.us-central1.run.app";
 
-type Tab = "search" | "register" | "compare";
+type Tab = "search" | "register";
 type AuthMode = "login" | "register";
-type SearchResult = { object: { id: string; name: string; description: string }; score: number };
+type RegisteredObjectSummary = { id: string; name: string; description: string; referenceImageCount?: number };
+type SearchResult = { object: RegisteredObjectSummary; score: number };
 type FrameResult = {
   status: "model_not_connected" | "no_candidate" | "uncertain" | "matched" | "vision_service_error";
   confidence?: number;
@@ -35,6 +36,7 @@ type FrameResult = {
 
 const FRAME_INTERVAL_MS = 1_000;
 const MATCH_CONFIDENCE = 0.85;
+const IMMEDIATE_MATCH_CONFIDENCE = 0.93;
 const MIN_REFERENCE_IMAGES = 1;
 const MAX_REFERENCE_IMAGES = 5;
 const SESSION_KEY = "object-finder-session";
@@ -50,25 +52,25 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
-  const [selectedObject, setSelectedObject] = useState<SearchResult["object"]>();
+  const [registeredObjects, setRegisteredObjects] = useState<RegisteredObjectSummary[]>([]);
+  const [selectedObject, setSelectedObject] = useState<RegisteredObjectSummary>();
   const [status, setStatus] = useState("");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [context, setContext] = useState("");
   const [referenceImages, setReferenceImages] = useState<string[]>([]);
-  const [compareImage, setCompareImage] = useState<string>();
-  const [comparePrompt, setComparePrompt] = useState("Where is the target object in this image?");
-  const [baseAnswer, setBaseAnswer] = useState("");
-  const [tunedAnswer, setTunedAnswer] = useState("");
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [scanMessage, setScanMessage] = useState("");
   const [frameCount, setFrameCount] = useState(0);
+  const [visionState, setVisionState] = useState<"idle" | "warming" | "ready" | "error">("idle");
   const cameraRef = useRef<CameraView>(null);
   const frameInFlight = useRef(false);
+  const captureAttempts = useRef(0);
   const recentEvidence = useRef<boolean[]>([]);
-  const latestMatch = useRef<{ imageUri: string; box: [number, number, number, number] } | undefined>(undefined);
+  const latestMatch = useRef<{ imageUri: string; box: [number, number, number, number]; width: number; height: number } | undefined>(undefined);
+  const [foundResult, setFoundResult] = useState<{ imageUri: string; box: [number, number, number, number]; width: number; height: number }>();
 
   useEffect(() => {
     async function restoreSession() {
@@ -92,11 +94,52 @@ export default function App() {
     void restoreSession();
   }, []);
 
+  useEffect(() => {
+    if (!authToken) {
+      setVisionState("idle");
+      return;
+    }
+    let cancelled = false;
+    setVisionState("warming");
+    fetch(`${API_URL}/vision/status`, { headers: { Authorization: `Bearer ${authToken}` } })
+      .then(async (response) => {
+        const body = await response.json() as { status?: string };
+        if (!cancelled) setVisionState(response.ok && body.status === "ok" ? "ready" : "error");
+      })
+      .catch(() => { if (!cancelled) setVisionState("error"); });
+    return () => { cancelled = true; };
+  }, [authToken]);
+
   function protectedHeaders() {
     return {
       "Content-Type": "application/json",
       ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
     };
+  }
+
+  async function loadRegisteredObjects() {
+    if (!authToken) return;
+    try {
+      const response = await fetch(`${API_URL}/objects`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      const body = await response.json() as { objects?: RegisteredObjectSummary[] };
+      if (response.ok) setRegisteredObjects(body.objects ?? []);
+    } catch {
+      // Search remains available if the library refresh temporarily fails.
+    }
+  }
+
+  useEffect(() => {
+    if (authToken) void loadRegisteredObjects();
+    else setRegisteredObjects([]);
+  }, [authToken]);
+
+  function selectObject(object: RegisteredObjectSummary) {
+    setSelectedObject(object);
+    setFoundResult(undefined);
+    setScanMessage("");
+    Speech.speak(`${object.name} selected.`, { rate: 0.9, language: "en-US" });
   }
 
   async function submitAuthentication() {
@@ -173,57 +216,6 @@ export default function App() {
     setReferenceImages((images) => images.filter((_, imageIndex) => imageIndex !== index));
   }
 
-  async function takeComparisonPhoto() {
-    const photo = await capturePhoto();
-    if (photo) {
-      setCompareImage(photo);
-      setBaseAnswer("");
-      setTunedAnswer("");
-    }
-  }
-
-  async function uploadComparisonPhoto() {
-    const image = await chooseImageFile();
-    if (image) {
-      setCompareImage(image);
-      setBaseAnswer("");
-      setTunedAnswer("");
-    }
-  }
-
-  async function compareGeminiModels() {
-    if (!compareImage || !comparePrompt.trim()) {
-      Alert.alert("Missing information", "Take one photo and enter a question first.");
-      return;
-    }
-    const match = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/s.exec(compareImage);
-    if (!match) {
-      Alert.alert("Photo unavailable", "Please retake the comparison photo.");
-      return;
-    }
-
-    setBusy(true);
-    setBaseAnswer("");
-    setTunedAnswer("");
-    const request = (path: string) => fetch(`${API_URL}${path}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt: comparePrompt.trim(), mimeType: match[1], imageBase64: match[2] }),
-    }).then(async (response) => {
-      const body = await response.json() as { text?: string; error?: string };
-      if (!response.ok) throw new Error(body.error ?? `Request failed (${response.status})`);
-      return body.text ?? "No answer returned.";
-    });
-
-    const [base, tuned] = await Promise.allSettled([
-      request("/api/gemini"),
-      request("/api/fine-tuned-gemini"),
-    ]);
-    setBaseAnswer(base.status === "fulfilled" ? base.value : `Error: ${base.reason}`);
-    setTunedAnswer(tuned.status === "fulfilled" ? tuned.value : `Error: ${tuned.reason}`);
-    setBusy(false);
-  }
-
   async function registerObject() {
     if (!name.trim() || !description.trim() || referenceImages.length < MIN_REFERENCE_IMAGES) {
       Alert.alert(
@@ -246,6 +238,7 @@ export default function App() {
       });
       if (!response.ok) throw new Error("Registration failed");
       setName(""); setDescription(""); setContext(""); setReferenceImages([]);
+      await loadRegisteredObjects();
       Alert.alert("Registered", "The object is ready to be found using a natural-language description.");
     } catch (error) {
       Alert.alert("Cannot reach the server", String(error));
@@ -284,8 +277,10 @@ export default function App() {
     }
     recentEvidence.current = [];
     latestMatch.current = undefined;
+    setFoundResult(undefined);
     await Speech.stop();
     setFrameCount(0);
+    captureAttempts.current = 0;
     setCameraReady(false);
     setScanMessage(`Scanning for ${selectedObject.name}. Move the camera slowly around the room.`);
     setScanning(true);
@@ -297,7 +292,24 @@ export default function App() {
     if (!scanMessage.startsWith("Found")) setScanMessage("Scanning stopped.");
   }
 
-  async function requestLocationGuidance(match: { imageUri: string; box: [number, number, number, number] }) {
+  async function locateWithGemini(imageUri: string): Promise<[number, number, number, number] | undefined> {
+    if (!selectedObject) return undefined;
+    const response = await fetch(`${API_URL}/search/locate`, {
+      method: "POST",
+      headers: protectedHeaders(),
+      body: JSON.stringify({ objectId: selectedObject.id, imageUri }),
+    });
+    const body = await response.json() as {
+      status?: "matched" | "no_candidate";
+      box?: [number, number, number, number];
+    };
+    return response.ok && body.status === "matched" ? body.box : undefined;
+  }
+
+  async function requestLocationGuidance(
+    match: { imageUri: string; box: [number, number, number, number]; width: number; height: number },
+    allowCorrection = true,
+  ) {
     if (!selectedObject) return;
     try {
       const response = await fetch(`${API_URL}/search/guidance`, {
@@ -305,8 +317,26 @@ export default function App() {
         headers: protectedHeaders(),
         body: JSON.stringify({ objectId: selectedObject.id, imageUri: match.imageUri, box: match.box }),
       });
-      const body = await response.json() as { guidance?: string; error?: string };
+      const body = await response.json() as { guidance?: string; verification?: "match" | "mismatch" | "unverified"; error?: string };
       if (!response.ok || !body.guidance) throw new Error(body.error ?? "Guidance unavailable");
+      if (body.verification === "mismatch") {
+        if (allowCorrection) {
+          setScanMessage(`Confirming the exact location of ${selectedObject.name}...`);
+          const correctedBox = await locateWithGemini(match.imageUri);
+          if (correctedBox) {
+            const corrected = { ...match, box: correctedBox };
+            latestMatch.current = corrected;
+            setFoundResult(corrected);
+            setScanMessage(`Found ${selectedObject.name}. Getting location guidance...`);
+            await requestLocationGuidance(corrected, false);
+            return;
+          }
+        }
+        const retryMessage = `I could not confirm the exact ${selectedObject.name}. Move closer or try another angle.`;
+        setScanMessage(retryMessage);
+        Speech.speak(retryMessage, { rate: 0.9, language: "en-US" });
+        return;
+      }
       const message = `Found ${selectedObject.name}. ${body.guidance}`;
       setScanMessage(message);
       Speech.speak(body.guidance, { rate: 0.9, language: "en-US" });
@@ -317,15 +347,42 @@ export default function App() {
     }
   }
 
+  async function requestGeminiFallback(
+    imageUri: string,
+    width: number,
+    height: number,
+  ): Promise<boolean> {
+    if (!selectedObject) return false;
+    setScanMessage(`Confirming the exact location of ${selectedObject.name}...`);
+    try {
+      const box = await locateWithGemini(imageUri);
+      if (!box) return false;
+      const match = { imageUri, box, width, height };
+      latestMatch.current = match;
+      setFoundResult(match);
+      setScanMessage(`Found ${selectedObject.name}. Getting location guidance...`);
+      void requestLocationGuidance(match);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   useEffect(() => {
     if (!scanning || !cameraReady || !selectedObject) return;
 
     async function processFrame() {
       if (frameInFlight.current || !cameraRef.current || !selectedObject) return;
+      if (captureAttempts.current >= 3) {
+        setScanMessage("No reliable match after three photos. Move closer or try another angle, then scan again.");
+        setScanning(false);
+        return;
+      }
       frameInFlight.current = true;
       try {
-        const photo = await cameraRef.current.takePictureAsync({ base64: true, quality: 0.35 });
+        const photo = await cameraRef.current.takePictureAsync({ base64: true, quality: 0.35, shutterSound: false });
         if (!photo?.base64) throw new Error("Camera did not return image data");
+        captureAttempts.current += 1;
         const response = await fetch(`${API_URL}/search/frame`, {
           method: "POST",
           headers: protectedHeaders(),
@@ -335,6 +392,11 @@ export default function App() {
           }),
         });
         const body = await response.json() as FrameResult;
+        if (body.status === "vision_service_error") {
+          setScanMessage("Vision models are starting. Wait a moment, then tap the camera button to try again.");
+          setScanning(false);
+          return;
+        }
         if (body.status === "model_not_connected") {
           setScanMessage("Camera sampling works, but the vision model service is not connected yet.");
           setScanning(false);
@@ -345,19 +407,44 @@ export default function App() {
         setFrameCount((count) => count + 1);
         const imageUri = `data:image/jpeg;base64,${photo.base64}`;
         const strongMatch = body.status === "matched" && (body.confidence ?? 0) >= MATCH_CONFIDENCE;
-        if (strongMatch && body.box) latestMatch.current = { imageUri, box: body.box };
+        if (strongMatch && body.box) latestMatch.current = {
+          imageUri,
+          box: body.box,
+          width: photo.width,
+          height: photo.height,
+        };
         recentEvidence.current = [...recentEvidence.current, strongMatch].slice(-5);
         const latestThree = recentEvidence.current.slice(-3);
         const confirmations = latestThree.filter(Boolean).length;
+        const immediateMatch = strongMatch && (body.confidence ?? 0) >= IMMEDIATE_MATCH_CONFIDENCE;
 
-        if (latestThree.length === 3 && confirmations >= 2) {
+        if (immediateMatch || (latestThree.length === 3 && confirmations >= 2)) {
           setScanMessage(`Found ${selectedObject.name}. Getting location guidance...`);
           setScanning(false);
-          if (latestMatch.current) void requestLocationGuidance(latestMatch.current);
+          if (latestMatch.current) {
+            setFoundResult(latestMatch.current);
+            void requestLocationGuidance(latestMatch.current);
+          }
         } else if (body.status === "matched" || body.status === "uncertain") {
-          setScanMessage("Possible match. Keep the camera steady while I confirm it.");
+          if (captureAttempts.current >= 3) {
+            setScanning(false);
+            const foundByFallback = await requestGeminiFallback(imageUri, photo.width, photo.height);
+            if (!foundByFallback) {
+              setScanMessage("No reliable match after three photos. Move closer or try another angle, then scan again.");
+            }
+          } else {
+            setScanMessage("Possible match. Keep the camera steady while I confirm it.");
+          }
         } else {
-          setScanMessage("Not found yet. Continue scanning slowly or move closer.");
+          if (captureAttempts.current >= 3) {
+            setScanning(false);
+            const foundByFallback = await requestGeminiFallback(imageUri, photo.width, photo.height);
+            if (!foundByFallback) {
+              setScanMessage("Not found after three photos. Move closer or try another angle, then scan again.");
+            }
+          } else {
+            setScanMessage("Not found yet. Keep the camera steady for the next photo.");
+          }
         }
       } catch (error) {
         setScanMessage(`Scanning stopped: ${String(error)}`);
@@ -437,18 +524,54 @@ export default function App() {
       <StatusBar style="dark" />
       <ScrollView contentContainerStyle={styles.container}>
         <Text style={styles.title}>Personal Object Finder</Text>
-        <Text style={styles.subtitle}>Text input is primary. Voice input can be added as an accessibility option.</Text>
+        <Text style={styles.subtitle}>Choose a saved item or describe what you need. Controls and results are labeled for TalkBack.</Text>
         <SecondaryButton label="Sign out" onPress={() => void logout()} disabled={busy} />
 
         <View style={styles.tabs}>
           <TabButton label="Find object" active={tab === "search"} onPress={() => setTab("search")} />
           <TabButton label="Register" active={tab === "register"} onPress={() => setTab("register")} />
-          <TabButton label="Compare" active={tab === "compare"} onPress={() => setTab("compare")} />
         </View>
 
         {tab === "search" ? (
           <View style={styles.card}>
-            <Text style={styles.label}>What are you looking for?</Text>
+            <Text style={styles.label} accessibilityRole="header">My registered objects</Text>
+            <Text style={styles.helper}>Choose an item below, or describe it in your own words.</Text>
+            {registeredObjects.length === 0 ? (
+              <Text style={styles.notice}>No objects are registered yet. Open the Register tab to add one.</Text>
+            ) : (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator
+                contentContainerStyle={styles.objectLibrary}
+                accessibilityLabel="Registered object list"
+              >
+                {registeredObjects.map((object) => (
+                  <Pressable
+                    key={object.id}
+                    onPress={() => selectObject(object)}
+                    style={[styles.objectCard, selectedObject?.id === object.id && styles.selectedResult]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${object.name}. ${object.description}`}
+                    accessibilityHint="Select this registered object to begin finding it"
+                    accessibilityState={{ selected: selectedObject?.id === object.id }}
+                  >
+                    {(object.referenceImageCount ?? 0) > 0 && (
+                      <Image
+                        source={{
+                          uri: `${API_URL}/objects/${object.id}/reference-images/0`,
+                          headers: { Authorization: `Bearer ${authToken}` },
+                        }}
+                        style={styles.objectCardImage}
+                        accessible={false}
+                      />
+                    )}
+                    <Text style={styles.objectCardTitle}>{object.name}</Text>
+                    <Text style={styles.objectCardDescription} numberOfLines={2}>{object.description}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
+            <Text style={styles.label} accessibilityRole="header">Or describe what you need</Text>
             <TextInput
               accessibilityLabel="Describe the object to find"
               style={styles.input}
@@ -463,17 +586,38 @@ export default function App() {
             {results.map((result) => (
               <Pressable
                 key={result.object.id}
-                onPress={() => setSelectedObject(result.object)}
+                onPress={() => selectObject(result.object)}
                 style={[styles.result, selectedObject?.id === result.object.id && styles.selectedResult]}
                 accessibilityRole="button"
+                accessibilityLabel={`${result.object.name}. ${result.object.description}`}
+                accessibilityHint="Select this search result to begin finding it"
                 accessibilityState={{ selected: selectedObject?.id === result.object.id }}
               >
-                <Text style={styles.resultTitle}>{result.object.name}</Text>
-                <Text>{result.object.description}</Text>
+                <View style={styles.resultContent}>
+                  {(result.object.referenceImageCount ?? 0) > 0 && (
+                    <Image
+                      source={{
+                        uri: `${API_URL}/objects/${result.object.id}/reference-images/0`,
+                        headers: { Authorization: `Bearer ${authToken}` },
+                      }}
+                      style={styles.resultImage}
+                      accessibilityLabel={`Registered photo of ${result.object.name}`}
+                    />
+                  )}
+                  <View style={styles.resultText}>
+                    <Text style={styles.resultTitle}>{result.object.name}</Text>
+                    <Text>{result.object.description}</Text>
+                    <Text style={styles.helper}>Tap this photo to select this object.</Text>
+                  </View>
+                </View>
               </Pressable>
             ))}
             {selectedObject && !scanning && (
-              <PrimaryButton label={`Use camera to find ${selectedObject.name}`} onPress={startCameraSearch} disabled={busy} />
+              <PrimaryButton
+                label={visionState === "warming" ? "Preparing vision models..." : `Use camera to find ${selectedObject.name}`}
+                onPress={startCameraSearch}
+                disabled={busy || visionState === "warming"}
+              />
             )}
             {selectedObject && scanning && (
               <View style={styles.scanner}>
@@ -484,6 +628,23 @@ export default function App() {
                   onCameraReady={() => setCameraReady(true)}
                 />
                 <PrimaryButton label="Stop scanning" onPress={stopCameraSearch} disabled={false} />
+              </View>
+            )}
+            {foundResult && (
+              <View style={[styles.foundImageWrap, { aspectRatio: foundResult.width / foundResult.height }]}>
+                <Image source={{ uri: foundResult.imageUri }} style={styles.foundImage} accessibilityLabel="Detected object with red location box" />
+                <View
+                  pointerEvents="none"
+                  style={[
+                    styles.foundBox,
+                    {
+                      left: `${Math.max(0, foundResult.box[0] / foundResult.width * 100)}%`,
+                      top: `${Math.max(0, foundResult.box[1] / foundResult.height * 100)}%`,
+                      width: `${Math.max(1, (foundResult.box[2] - foundResult.box[0]) / foundResult.width * 100)}%`,
+                      height: `${Math.max(1, (foundResult.box[3] - foundResult.box[1]) / foundResult.height * 100)}%`,
+                    },
+                  ]}
+                />
               </View>
             )}
             {scanMessage && (
@@ -544,44 +705,7 @@ export default function App() {
               disabled={busy || referenceImages.length < MIN_REFERENCE_IMAGES}
             />
           </View>
-        ) : (
-          <View style={styles.card}>
-            <Text style={styles.label}>Compare Base and Fine-tuned Gemini</Text>
-            <Text style={styles.helper}>Use the same photo and question for both models.</Text>
-            <PrimaryButton
-              label={compareImage ? "Retake comparison photo" : "Take comparison photo"}
-              onPress={takeComparisonPhoto}
-              disabled={busy}
-            />
-            <SecondaryButton
-              label={compareImage ? "Choose a different image" : "Upload from photo library"}
-              onPress={uploadComparisonPhoto}
-              disabled={busy}
-            />
-            {compareImage && <Image source={{ uri: compareImage }} style={styles.preview} accessibilityLabel="Comparison photo" />}
-            <Text style={styles.label}>Question for both models</Text>
-            <TextInput
-              accessibilityLabel="Question for both Gemini models"
-              style={styles.input}
-              value={comparePrompt}
-              onChangeText={setComparePrompt}
-              multiline
-            />
-            <PrimaryButton label="Run both models" onPress={compareGeminiModels} disabled={busy || !compareImage} />
-            {(baseAnswer || tunedAnswer) && (
-              <View style={styles.comparison}>
-                <View style={styles.answerCard}>
-                  <Text style={styles.answerTitle}>Base Gemini</Text>
-                  <Text style={styles.answerText}>{baseAnswer}</Text>
-                </View>
-                <View style={styles.answerCard}>
-                  <Text style={styles.answerTitle}>Fine-tuned Gemini</Text>
-                  <Text style={styles.answerText}>{tunedAnswer}</Text>
-                </View>
-              </View>
-            )}
-          </View>
-        )}
+        ) : null}
         {busy && <ActivityIndicator size="large" accessibilityLabel="Processing" />}
       </ScrollView>
     </SafeAreaView>
@@ -644,10 +768,21 @@ const styles = StyleSheet.create({
   error: { fontSize: 17, color: "#9b1c1c", lineHeight: 24 },
   success: { fontSize: 17, color: "#176b34" },
   result: { borderWidth: 2, borderColor: "#9cb5d8", borderRadius: 12, padding: 14, gap: 4 },
+  resultContent: { flexDirection: "row", alignItems: "center", gap: 14 },
+  resultImage: { width: 104, height: 104, borderRadius: 10, resizeMode: "cover", backgroundColor: "#e5e7eb" },
+  resultText: { flex: 1, gap: 5 },
   selectedResult: { borderColor: "#174ea6", backgroundColor: "#e9f1ff", borderWidth: 3 },
   resultTitle: { fontSize: 18, fontWeight: "700" },
+  objectLibrary: { gap: 12, paddingVertical: 4, paddingRight: 12 },
+  objectCard: { width: 220, minHeight: 210, borderWidth: 2, borderColor: "#9cb5d8", borderRadius: 14, padding: 12, gap: 8, backgroundColor: "white" },
+  objectCardImage: { width: "100%", height: 116, borderRadius: 10, resizeMode: "cover", backgroundColor: "#e5e7eb" },
+  objectCardTitle: { fontSize: 20, fontWeight: "800", color: "#12213a" },
+  objectCardDescription: { fontSize: 16, lineHeight: 21, color: "#46566f" },
   scanner: { gap: 12 },
   camera: { width: "100%", aspectRatio: 3 / 4, borderRadius: 14, overflow: "hidden" },
+  foundImageWrap: { width: "100%", position: "relative", overflow: "hidden", borderRadius: 14, backgroundColor: "#111" },
+  foundImage: { position: "absolute", left: 0, top: 0, right: 0, bottom: 0, width: "100%", height: "100%", resizeMode: "stretch" },
+  foundBox: { position: "absolute", borderWidth: 5, borderColor: "#ff2020", backgroundColor: "transparent" },
   preview: { width: "100%", aspectRatio: 4 / 3, borderRadius: 14, resizeMode: "cover" },
   referenceStrip: { gap: 10, paddingVertical: 4 },
   referenceThumbWrap: { width: 132, gap: 6 },

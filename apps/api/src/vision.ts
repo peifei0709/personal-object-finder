@@ -14,9 +14,14 @@ export type VisionResult = {
 
 export interface VisionAdapter {
   processFrame(input: FrameRequest): Promise<VisionResult>;
+  status(): Promise<"ok" | "loading" | "error" | "not_connected">;
 }
 
 export class NotConnectedVisionAdapter implements VisionAdapter {
+  async status(): Promise<"not_connected"> {
+    return "not_connected";
+  }
+
   async processFrame(): Promise<VisionResult> {
     return {
       status: "model_not_connected",
@@ -28,8 +33,21 @@ export class NotConnectedVisionAdapter implements VisionAdapter {
 export class HttpVisionAdapter implements VisionAdapter {
   constructor(
     private readonly serviceUrl: string,
-    private readonly timeoutMs = 30_000,
+    private readonly timeoutMs = 120_000,
   ) {}
+
+  async status(): Promise<"ok" | "loading" | "error"> {
+    try {
+      const response = await fetch(`${this.serviceUrl.replace(/\/$/, "")}/health`, {
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+      if (!response.ok) return "error";
+      const body = await response.json() as { status?: string };
+      return body.status === "ok" ? "ok" : body.status === "loading" ? "loading" : "error";
+    } catch {
+      return "error";
+    }
+  }
 
   async processFrame(input: FrameRequest): Promise<VisionResult> {
     const response = await fetch(`${this.serviceUrl.replace(/\/$/, "")}/infer`, {

@@ -108,7 +108,52 @@ test("generates tuned Gemini guidance for a confirmed matched object", async (co
   });
 
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { guidance: "The cup is beside the sink." });
+  assert.deepEqual(await response.json(), {
+    guidance: "The cup is beside the sink.",
+    verification: "unverified",
+  });
   assert.match(received?.prompt ?? "", /yellow cup/);
   assert.match(received?.prompt ?? "", /10, 20, 100, 140/);
+  assert.deepEqual(received?.box, [10, 20, 100, 140]);
+});
+
+test("uses Gemini location only through the explicit fallback endpoint", async (context) => {
+  let locateCalls = 0;
+  const gemini: GeminiGateway = {
+    async generateBase() { return ""; },
+    async generateTuned() { return ""; },
+    async locateBase() {
+      locateCalls += 1;
+      return { box: [20, 30, 120, 180], confidence: 0.82 };
+    },
+  };
+  const store = new ObjectStore();
+  context.after(() => store.close());
+  const object = store.create({
+    name: "Nivea bottle",
+    description: "dark blue lotion bottle",
+    referenceImageUris: ["data:image/jpeg;base64,aW1hZ2U="],
+  });
+  const server = createApp(store, new NotConnectedVisionAdapter(), gemini).listen(0, "127.0.0.1");
+  context.after(() => server.close());
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const port = (server.address() as AddressInfo).port;
+
+  const response = await fetch(`http://127.0.0.1:${port}/search/locate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      objectId: object.id,
+      imageUri: "data:image/jpeg;base64,aW1hZ2U=",
+    }),
+  });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    status: "matched",
+    box: [20, 30, 120, 180],
+    confidence: 0.82,
+    source: "gemini_fallback",
+  });
+  assert.equal(locateCalls, 1);
 });

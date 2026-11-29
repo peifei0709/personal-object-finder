@@ -76,6 +76,13 @@ export class ObjectStore {
     return row ? toRegisteredObject(row) : undefined;
   }
 
+  getReferenceImage(id: string, index: number, ownerId?: string): { data: Buffer; mimeType: string } | undefined {
+    const object = this.get(id, ownerId);
+    const uri = object?.referenceImageUris?.[index];
+    const match = uri && /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/s.exec(uri);
+    return match ? { data: Buffer.from(match[2], "base64"), mimeType: match[1] } : undefined;
+  }
+
   create(input: NewObject, ownerId?: string): RegisteredObject {
     const object: RegisteredObject = {
       id: randomUUID(),

@@ -11,6 +11,7 @@ test("passes a registered object and camera frame to the vision adapter", async 
   const object = store.create({ name: "water bottle", description: "blue metal bottle" });
   let receivedObjectId: string | undefined;
   const vision: VisionAdapter = {
+    async status() { return "ok"; },
     async processFrame(input) {
       receivedObjectId = input.object.id;
       assert.equal(input.imageUri, "data:image/jpeg;base64,frame");
