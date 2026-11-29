@@ -81,7 +81,7 @@ These screenshots must be captured from the final Canvas upload, so they cannot 
 
 - [x] Training and validation accuracy/loss data are generated.
 - [x] Model metrics and Gemini base-versus-tuned results are saved in the model repository.
-- [ ] Publish the final selected checkpoint's curve. A staged fine-tuning curve is linked now, but the selected checkpoint did not save its epoch history.
+- [x] Publish the final selected checkpoint's 8-epoch training curve and JSON history.
 - [x] Show **10 unique held-out test images** with the input image, expected target, predicted box/result, and pass/fail outcome.
 
 **GitHub B - Android app**
