@@ -1,5 +1,7 @@
 # Personalized Object Finder
 
+Project 2 rubric evidence and the remaining screenshot checklist are in [docs/project2-results.md](docs/project2-results.md).
+
 An accessible mobile computer-vision system that helps blind and low-vision users locate a specific registered personal object.
 
 ## Current milestone
@@ -36,9 +38,12 @@ Camera frame -> Grounding DINO -> candidate crops -> Siamese matcher
                                                     |
                                                     v
                               confidence/temporal application logic
-                                                    |
+                                   |                |
+                    3 failed frames|                |confirmed match
+                                   v                v
+                    one Base Gemini fallback   tuned Gemini guidance
                                                     v
-                           Gemini spatial guidance -> speech output
+                                              speech output
 ```
 
 ## Run the API
@@ -63,7 +68,7 @@ gcloud auth application-default login
 $env:GOOGLE_CLOUD_PROJECT='nimble-alpha-511121-q9'
 $env:VERTEX_LOCATION='us'
 $env:BASE_MODEL='gemini-3.5-flash'
-$env:TUNED_ENDPOINT='projects/847271842583/locations/us/endpoints/1530414632747925504'
+$env:TUNED_ENDPOINT='projects/847271842583/locations/us/endpoints/6120145602991882240'
 npm run dev:api
 ```
 
@@ -97,6 +102,7 @@ For the app to reach the API, start the backend first. A physical phone must use
 - `POST /objects`
 - `POST /objects/search`
 - `POST /search/frame`
+- `POST /search/locate` — one Base Gemini reference-to-scene fallback after three unsuccessful local-model frames
 - `POST /search/guidance` — fine-tuned Gemini guidance after temporal match confirmation
 - `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `POST /auth/logout`
 - `POST /api/gemini` — base Gemini multimodal inference
