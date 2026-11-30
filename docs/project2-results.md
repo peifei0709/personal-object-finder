@@ -74,6 +74,32 @@ Capture one screenshot for each stage:
 5. Show a successful red-box result and the spoken location guidance.
 6. Show one uncertain or not-found recovery message.
 
+#### Registration with two views
+
+The object name and description are filled in, and the front and back photos are ready before registration.
+
+![Two reference photos](evidence/3.2-registration-two-photos.jpg)
+
+#### Registration completed
+
+The confirmation message shows that the object was saved to the account.
+
+![Registration completed](evidence/3.3-registration-success.jpg)
+
+#### Select a saved object
+
+The saved Body lotion appears as a card with its reference photo, name, and description. The user can tap the card instead of remembering its exact name.
+
+![Saved object selection](evidence/3.4-saved-object-selection.jpg)
+
+#### Scan and final result
+
+The first screenshot shows the app checking camera frames. The final screenshot shows the correct red box around the registered bottle and gives a detailed location using the nearby blue and yellow bottles.
+
+![Scan in progress](evidence/3.5-scan-in-progress.png)
+
+![Successful scan with guidance](evidence/3.6-scan-success-guidance.jpg)
+
 All 16 API tests pass. The mobile app and API also pass their TypeScript checks. I also tested 10 new photos: three Shampoo scenes, three Hand wash scenes, three Brush cleanser scenes, and one scene where the target was absent. The saved input and result images are in `results/final-image-tests`.
 
 Gemini made the correct present/absent decision in 10/10 photos. After I checked the returned box, 6/10 results were useful enough to guide a user. Some boxes were too large or pointed at a nearby bottle. Gemini took about 3.3 seconds per photo in this test. The local two-model service was less reliable and produced a false positive on the target-absent photo.
