@@ -74,7 +74,9 @@ Capture one screenshot for each stage:
 5. Show a successful red-box result and the spoken location guidance.
 6. Show one uncertain or not-found recovery message.
 
-All 16 API tests pass. The mobile app and API also pass their TypeScript checks. The model repository has the training curve and ten test images.
+All 16 API tests pass. The mobile app and API also pass their TypeScript checks. I also tested 10 new photos: three Shampoo scenes, three Hand wash scenes, three Brush cleanser scenes, and one scene where the target was absent. The saved input and result images are in `results/final-image-tests`.
+
+Gemini made the correct present/absent decision in 10/10 photos. After I checked the returned box, 6/10 results were useful enough to guide a user. Some boxes were too large or pointed at a nearby bottle. Gemini took about 3.3 seconds per photo in this test. The local two-model service was less reliable and produced a false positive on the target-absent photo.
 
 ## Section 4 - Completion comments
 
@@ -82,7 +84,7 @@ The app still follows our proposal. It is made for blind and low-vision users wh
 
 The basic workflow works. A user can choose a saved object by photo, scan the room, hear the current status, and get a red location box. If the two vision models cannot confirm the object, the app sends one localization request to Gemini. It does not keep calling Gemini for every frame.
 
-There are still several problems. MobileNetV3 sometimes mixes up bottles with similar shapes. Grounding DINO may return a box that is too large, and the models have more trouble when an object is rotated or partly covered. Cloud Run also takes longer when the service is cold. Gemini fixed some wrong local results, but it is slower and costs money. I will use the recorded ten trials for the final app accuracy instead of estimating it.
+There are still several problems. MobileNetV3 sometimes mixes up bottles with similar shapes. Grounding DINO may return a box that is too large, and the models have more trouble when an object is rotated or partly covered. Cloud Run also takes longer when the service is cold. Gemini fixed some wrong local results, but a few Gemini boxes were also wrong. The recorded final result is 6 useful results out of 10 trials.
 
 ## Section 5 - Live YouTube demonstration
 
@@ -93,6 +95,6 @@ In the live video:
 3. Register one object from more than one angle.
 4. Select a saved object by its photo and run camera search.
 5. Show one successful box and spoken result, then one recovery case.
-6. Say the measured result aloud: "The system succeeded in __ out of 10 held-out trials." Explain the main failure in one sentence.
+6. Say the measured result aloud: "The system gave a useful result in 6 out of 10 held-out trials." The main failure was choosing a nearby bottle or container in a crowded scene.
 
 **Student action required:** add the unlisted YouTube URL here before submission.

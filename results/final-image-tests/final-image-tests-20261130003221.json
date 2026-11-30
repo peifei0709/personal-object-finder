@@ -1,0 +1,358 @@
+{
+  "runAt": "2026-11-30T00:39:03.911Z",
+  "api": "https://cs663-gemini-service-847271842583.us-central1.run.app",
+  "testCount": 10,
+  "registrations": [
+    {
+      "key": "shampoo",
+      "name": "Shampoo",
+      "description": "White Dove shampoo bottle with a blue cap and blue Dove label",
+      "references": [
+        "IMG_9875.jpeg",
+        "IMG_9876.jpeg"
+      ]
+    },
+    {
+      "key": "hand-wash",
+      "name": "Hand wash",
+      "description": "Green L'Occitane liquid hand wash bottle with a black pump",
+      "references": [
+        "Hand wash.jpeg"
+      ]
+    },
+    {
+      "key": "brush-cleanser",
+      "name": "Brush cleanser",
+      "description": "Black Bobbi Brown conditioning brush cleanser tube",
+      "references": [
+        "Brush cleanser.jpeg"
+      ]
+    }
+  ],
+  "tests": [
+    {
+      "file": "Shampoo.jpeg",
+      "object": "Shampoo",
+      "expectedPresent": true,
+      "error": "/search/frame returned 502: {\"status\":\"vision_service_error\",\"error\":\"Vision service unavailable\"}"
+    },
+    {
+      "file": "Shampoo (2).jpeg",
+      "object": "Shampoo",
+      "expectedPresent": true,
+      "vision": {
+        "confidence": 0.956204891204834,
+        "referenceIndex": 0,
+        "referenceCount": 2,
+        "box": [
+          696.9599609375,
+          1235.080078125,
+          2113.45458984375,
+          3017.677001953125
+        ],
+        "detectorConfidence": 0.16004136204719543,
+        "detectorLabel": "personal care",
+        "status": "matched",
+        "message": "A candidate matches the registered object. Waiting for temporal confirmation.",
+        "object": {
+          "id": "5e05b35c-1420-4d3b-8bfd-0ef524088b33",
+          "ownerId": "a7b2b6ef-3191-4a8f-bb13-70306bb62c7e",
+          "name": "Shampoo",
+          "description": "White Dove shampoo bottle with a blue cap and blue Dove label",
+          "category": "personal care",
+          "context": "Final Project 2 evaluation",
+          "referenceImageUris": [
+            "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/5e05b35c-1420-4d3b-8bfd-0ef524088b33/reference-1.jpg",
+            "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/5e05b35c-1420-4d3b-8bfd-0ef524088b33/reference-2.jpg"
+          ],
+          "referenceImageUri": "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/5e05b35c-1420-4d3b-8bfd-0ef524088b33/reference-1.jpg",
+          "createdAt": "2026-11-30T00:32:30.787Z"
+        }
+      },
+      "visionElapsedMs": 31716,
+      "error": "/search/guidance returned 503: {}"
+    },
+    {
+      "file": "Shampoo (3).jpeg",
+      "object": "Shampoo",
+      "expectedPresent": true,
+      "vision": {
+        "confidence": 0.9478142261505127,
+        "referenceIndex": 0,
+        "referenceCount": 2,
+        "box": [
+          1766.584228515625,
+          2166.40087890625,
+          3123.25390625,
+          2978.097900390625
+        ],
+        "detectorConfidence": 0.2929690182209015,
+        "detectorLabel": "personal care",
+        "status": "matched",
+        "message": "A candidate matches the registered object. Waiting for temporal confirmation.",
+        "object": {
+          "id": "5e05b35c-1420-4d3b-8bfd-0ef524088b33",
+          "ownerId": "a7b2b6ef-3191-4a8f-bb13-70306bb62c7e",
+          "name": "Shampoo",
+          "description": "White Dove shampoo bottle with a blue cap and blue Dove label",
+          "category": "personal care",
+          "context": "Final Project 2 evaluation",
+          "referenceImageUris": [
+            "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/5e05b35c-1420-4d3b-8bfd-0ef524088b33/reference-1.jpg",
+            "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/5e05b35c-1420-4d3b-8bfd-0ef524088b33/reference-2.jpg"
+          ],
+          "referenceImageUri": "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/5e05b35c-1420-4d3b-8bfd-0ef524088b33/reference-1.jpg",
+          "createdAt": "2026-11-30T00:32:30.787Z"
+        }
+      },
+      "visionElapsedMs": 26314,
+      "error": "/search/guidance returned 503: {}"
+    },
+    {
+      "file": "Hand wash (2).jpeg",
+      "object": "Hand wash",
+      "expectedPresent": true,
+      "vision": {
+        "confidence": 0.931571900844574,
+        "referenceIndex": 0,
+        "referenceCount": 1,
+        "box": [
+          2307.9580078125,
+          1427.952392578125,
+          2518.12255859375,
+          1603.7440185546875
+        ],
+        "detectorConfidence": 0.10204332321882248,
+        "detectorLabel": "care",
+        "status": "matched",
+        "message": "A candidate matches the registered object. Waiting for temporal confirmation.",
+        "object": {
+          "id": "7adbb8d6-d12c-422b-9527-c0f3eca3534a",
+          "ownerId": "a7b2b6ef-3191-4a8f-bb13-70306bb62c7e",
+          "name": "Hand wash",
+          "description": "Green L'Occitane liquid hand wash bottle with a black pump",
+          "category": "personal care",
+          "context": "Final Project 2 evaluation",
+          "referenceImageUris": [
+            "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/7adbb8d6-d12c-422b-9527-c0f3eca3534a/reference-1.jpg"
+          ],
+          "referenceImageUri": "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/7adbb8d6-d12c-422b-9527-c0f3eca3534a/reference-1.jpg",
+          "createdAt": "2026-11-30T00:32:31.642Z"
+        }
+      },
+      "visionElapsedMs": 21773,
+      "error": "/search/guidance returned 503: {}"
+    },
+    {
+      "file": "Hand wash (3).jpeg",
+      "object": "Hand wash",
+      "expectedPresent": true,
+      "vision": {
+        "confidence": 0.9278380870819092,
+        "referenceIndex": 0,
+        "referenceCount": 1,
+        "box": [
+          1754.85107421875,
+          1594.5404052734375,
+          2593.53076171875,
+          1869.5516357421875
+        ],
+        "detectorConfidence": 0.7016696333885193,
+        "detectorLabel": "personal care",
+        "status": "matched",
+        "message": "A candidate matches the registered object. Waiting for temporal confirmation.",
+        "object": {
+          "id": "7adbb8d6-d12c-422b-9527-c0f3eca3534a",
+          "ownerId": "a7b2b6ef-3191-4a8f-bb13-70306bb62c7e",
+          "name": "Hand wash",
+          "description": "Green L'Occitane liquid hand wash bottle with a black pump",
+          "category": "personal care",
+          "context": "Final Project 2 evaluation",
+          "referenceImageUris": [
+            "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/7adbb8d6-d12c-422b-9527-c0f3eca3534a/reference-1.jpg"
+          ],
+          "referenceImageUri": "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/7adbb8d6-d12c-422b-9527-c0f3eca3534a/reference-1.jpg",
+          "createdAt": "2026-11-30T00:32:31.642Z"
+        }
+      },
+      "visionElapsedMs": 21706,
+      "error": "/search/guidance returned 503: {}"
+    },
+    {
+      "file": "Hand wash (4).jpeg",
+      "object": "Hand wash",
+      "expectedPresent": true,
+      "vision": {
+        "confidence": 0.9542551040649414,
+        "referenceIndex": 0,
+        "referenceCount": 1,
+        "box": [
+          1399.0706787109375,
+          1415.498046875,
+          2983.15185546875,
+          2103.90625
+        ],
+        "detectorConfidence": 0.175634503364563,
+        "detectorLabel": "personal care",
+        "status": "matched",
+        "message": "A candidate matches the registered object. Waiting for temporal confirmation.",
+        "object": {
+          "id": "7adbb8d6-d12c-422b-9527-c0f3eca3534a",
+          "ownerId": "a7b2b6ef-3191-4a8f-bb13-70306bb62c7e",
+          "name": "Hand wash",
+          "description": "Green L'Occitane liquid hand wash bottle with a black pump",
+          "category": "personal care",
+          "context": "Final Project 2 evaluation",
+          "referenceImageUris": [
+            "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/7adbb8d6-d12c-422b-9527-c0f3eca3534a/reference-1.jpg"
+          ],
+          "referenceImageUri": "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/7adbb8d6-d12c-422b-9527-c0f3eca3534a/reference-1.jpg",
+          "createdAt": "2026-11-30T00:32:31.642Z"
+        }
+      },
+      "visionElapsedMs": 25572,
+      "error": "/search/guidance returned 503: {}"
+    },
+    {
+      "file": "Brush cleanser (2).jpeg",
+      "object": "Brush cleanser",
+      "expectedPresent": true,
+      "vision": {
+        "confidence": 0.9552214741706848,
+        "referenceIndex": 0,
+        "referenceCount": 1,
+        "box": [
+          3777.14013671875,
+          920.8342895507812,
+          4022.25048828125,
+          1170.5233154296875
+        ],
+        "detectorConfidence": 0.13565078377723694,
+        "detectorLabel": "personal care",
+        "status": "matched",
+        "message": "A candidate matches the registered object. Waiting for temporal confirmation.",
+        "object": {
+          "id": "12a8c068-2d21-419f-95b9-21daf61c801b",
+          "ownerId": "a7b2b6ef-3191-4a8f-bb13-70306bb62c7e",
+          "name": "Brush cleanser",
+          "description": "Black Bobbi Brown conditioning brush cleanser tube",
+          "category": "personal care",
+          "context": "Final Project 2 evaluation",
+          "referenceImageUris": [
+            "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/12a8c068-2d21-419f-95b9-21daf61c801b/reference-1.jpg"
+          ],
+          "referenceImageUri": "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/12a8c068-2d21-419f-95b9-21daf61c801b/reference-1.jpg",
+          "createdAt": "2026-11-30T00:32:32.444Z"
+        }
+      },
+      "visionElapsedMs": 25691,
+      "error": "/search/guidance returned 503: {}"
+    },
+    {
+      "file": "Brush cleanser (3).jpeg",
+      "object": "Brush cleanser",
+      "expectedPresent": true,
+      "vision": {
+        "confidence": 0.9724220633506775,
+        "referenceIndex": 0,
+        "referenceCount": 1,
+        "box": [
+          623.0663452148438,
+          553.6657104492188,
+          4021.133544921875,
+          2977.594482421875
+        ],
+        "detectorConfidence": 0.32299309968948364,
+        "detectorLabel": "personal care",
+        "status": "matched",
+        "message": "A candidate matches the registered object. Waiting for temporal confirmation.",
+        "object": {
+          "id": "12a8c068-2d21-419f-95b9-21daf61c801b",
+          "ownerId": "a7b2b6ef-3191-4a8f-bb13-70306bb62c7e",
+          "name": "Brush cleanser",
+          "description": "Black Bobbi Brown conditioning brush cleanser tube",
+          "category": "personal care",
+          "context": "Final Project 2 evaluation",
+          "referenceImageUris": [
+            "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/12a8c068-2d21-419f-95b9-21daf61c801b/reference-1.jpg"
+          ],
+          "referenceImageUri": "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/12a8c068-2d21-419f-95b9-21daf61c801b/reference-1.jpg",
+          "createdAt": "2026-11-30T00:32:32.444Z"
+        }
+      },
+      "visionElapsedMs": 25100,
+      "error": "/search/guidance returned 503: {}"
+    },
+    {
+      "file": "Brush cleanser (4).jpeg",
+      "object": "Brush cleanser",
+      "expectedPresent": true,
+      "vision": {
+        "confidence": 0.9531625509262085,
+        "referenceIndex": 0,
+        "referenceCount": 1,
+        "box": [
+          2080.3095703125,
+          1364.5223388671875,
+          2374.007568359375,
+          1547.537353515625
+        ],
+        "detectorConfidence": 0.15198452770709991,
+        "detectorLabel": "personal care",
+        "status": "matched",
+        "message": "A candidate matches the registered object. Waiting for temporal confirmation.",
+        "object": {
+          "id": "12a8c068-2d21-419f-95b9-21daf61c801b",
+          "ownerId": "a7b2b6ef-3191-4a8f-bb13-70306bb62c7e",
+          "name": "Brush cleanser",
+          "description": "Black Bobbi Brown conditioning brush cleanser tube",
+          "category": "personal care",
+          "context": "Final Project 2 evaluation",
+          "referenceImageUris": [
+            "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/12a8c068-2d21-419f-95b9-21daf61c801b/reference-1.jpg"
+          ],
+          "referenceImageUri": "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/12a8c068-2d21-419f-95b9-21daf61c801b/reference-1.jpg",
+          "createdAt": "2026-11-30T00:32:32.444Z"
+        }
+      },
+      "visionElapsedMs": 25339,
+      "error": "/search/guidance returned 503: {}"
+    },
+    {
+      "file": "IMG_9897.jpeg",
+      "object": "Shampoo",
+      "expectedPresent": false,
+      "vision": {
+        "confidence": 0.9455859065055847,
+        "referenceIndex": 0,
+        "referenceCount": 2,
+        "box": [
+          12.372579574584961,
+          2.6332812309265137,
+          4019.265625,
+          3011.69677734375
+        ],
+        "detectorConfidence": 0.15015076100826263,
+        "detectorLabel": "personal care",
+        "status": "matched",
+        "message": "A candidate matches the registered object. Waiting for temporal confirmation.",
+        "object": {
+          "id": "5e05b35c-1420-4d3b-8bfd-0ef524088b33",
+          "ownerId": "a7b2b6ef-3191-4a8f-bb13-70306bb62c7e",
+          "name": "Shampoo",
+          "description": "White Dove shampoo bottle with a blue cap and blue Dove label",
+          "category": "personal care",
+          "context": "Final Project 2 evaluation",
+          "referenceImageUris": [
+            "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/5e05b35c-1420-4d3b-8bfd-0ef524088b33/reference-1.jpg",
+            "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/5e05b35c-1420-4d3b-8bfd-0ef524088b33/reference-2.jpg"
+          ],
+          "referenceImageUri": "gs://nimble-alpha-511121-q9-object-finder-models/users/a7b2b6ef-3191-4a8f-bb13-70306bb62c7e/objects/5e05b35c-1420-4d3b-8bfd-0ef524088b33/reference-1.jpg",
+          "createdAt": "2026-11-30T00:32:30.787Z"
+        }
+      },
+      "visionElapsedMs": 28849,
+      "error": "/search/guidance returned 503: {}"
+    }
+  ]
+}
