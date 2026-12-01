@@ -1,6 +1,7 @@
 """Build the three course reports from Markdown and recorded experiment evidence."""
 from pathlib import Path
 import json,re,html,shutil,statistics,sys
+from copy import deepcopy
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
@@ -74,6 +75,11 @@ def footer(canvas,doc):
     canvas.saveState();w,h=A4;canvas.setStrokeColor(colors.HexColor('#dbe4f1'));canvas.line(42,35,w-42,35);canvas.setFont('Helvetica',8);canvas.setFillColor(colors.HexColor('#46566f'));canvas.drawString(42,22,'CS 663 | Personal Object Finder | Group 6');canvas.drawRightString(w-42,22,str(doc.page));canvas.restoreState()
 
 def build(source,name):
+    report_styles={key:deepcopy(value) for key,value in styles.byName.items()}
+    if source.name=='05-system-documentation.md':
+        report_styles['BodyReport'].spaceAfter=5
+        report_styles['BodyReport'].leading=12.5
+        report_styles['Heading2'].spaceBefore=10
     text=source.read_text(encoding='utf8').replace('<!-- DRIVE_TABLE -->',drive_table())
     story=[];lines=text.splitlines();i=0
     while i<len(lines):
@@ -81,7 +87,7 @@ def build(source,name):
         if not line:continue
         if line=='<!-- SYSTEM_FLOW -->':
             diagram=Drawing(511,90)
-            labels=['Camera + refs','SAM','DINOv2','Base Gemini','Box + speech']
+            labels=['Camera + refs','SAM','DINOv2 head','Tuned Gemini','Box + speech']
             for j,label in enumerate(labels):
                 x=j*104
                 diagram.add(Rect(x,38,95,35,fillColor=colors.HexColor('#e9f1ff'),strokeColor=colors.HexColor('#9cb5d8')))
@@ -91,26 +97,26 @@ def build(source,name):
                     diagram.add(Polygon([x+103,55,x+99,58,x+99,52],fillColor=colors.HexColor('#174ea6'),strokeColor=None))
             diagram.add(String(255,14,'Confirmed target > local tracking > loss > rescan',textAnchor='middle',fontName='Helvetica',fontSize=9))
             story.append(diagram);continue
-        if line.startswith('# '):story.extend([Paragraph(rich(line[2:]),styles['Title']),Spacer(1,8)]);continue
-        if line.startswith('## '):story.append(Paragraph(rich(line[3:]),styles['Heading2']));continue
+        if line.startswith('# '):story.extend([Paragraph(rich(line[2:]),report_styles['Title']),Spacer(1,8)]);continue
+        if line.startswith('## '):story.append(Paragraph(rich(line[3:]),report_styles['Heading2']));continue
         if line.startswith('|'):
             raw=[line]
             while i<len(lines) and lines[i].strip().startswith('|'):raw.append(lines[i].strip());i+=1
             rows=[[c.strip() for c in x.strip('|').split('|')] for x in raw if not re.match(r'^\|\s*[-: ]+\|',x)]
-            data=[[Paragraph(rich(c),styles['CellReport']) for c in row] for row in rows]
+            data=[[Paragraph(rich(c),report_styles['CellReport']) for c in row] for row in rows]
             n=len(rows[0]);widths=([125,145,241] if n==3 else [145]+[(511-145)/(n-1)]*(n-1))
             if n==2:widths=[220,291]
             table=Table(data,colWidths=widths,repeatRows=1,hAlign='LEFT')
-            padding=6 if source.name in ('04-model-results.md','05-system-documentation.md') else 7
+            padding=5 if source.name=='05-system-documentation.md' else (6 if source.name=='04-model-results.md' else 7)
             table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#e9f1ff')),('VALIGN',(0,0),(-1,-1),'TOP'),('LINEBELOW',(0,0),(-1,0),.7,colors.HexColor('#9cb5d8')),('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#f6f8fb')]),('LEFTPADDING',(0,0),(-1,-1),7),('RIGHTPADDING',(0,0),(-1,-1),7),('TOPPADDING',(0,0),(-1,-1),7),('BOTTOMPADDING',(0,0),(-1,-1),7)]))
             table.setStyle(TableStyle([('TOPPADDING',(0,0),(-1,-1),padding),('BOTTOMPADDING',(0,0),(-1,-1),padding)]))
             story.extend([table,Spacer(1,9)]);continue
         image=re.match(r'!\[(.*?)\]\((.*?)\)',line)
         if image:
-            path=source.parent/image[2];im=PILImage.open(path);w,h=im.size;limit=190 if 'camera' in path.name else 220;scale=min(511/w,limit/h)
-            story.append(KeepTogether([Image(str(path),width=w*scale,height=h*scale),Spacer(1,4),Paragraph(rich(image[1]),styles['CaptionReport']),Spacer(1,6)]));continue
-        if line.startswith('- '):story.append(Paragraph('• '+rich(line[2:]),styles['BodyReport']));continue
-        story.append(Paragraph(rich(line),styles['BodyReport']))
+            path=source.parent/image[2];im=PILImage.open(path);w,h=im.size;limit=160 if 'camera' in path.name else 220;scale=min(511/w,limit/h)
+            story.append(KeepTogether([Image(str(path),width=w*scale,height=h*scale),Spacer(1,4),Paragraph(rich(image[1]),report_styles['CaptionReport']),Spacer(1,6)]));continue
+        if line.startswith('- '):story.append(Paragraph('• '+rich(line[2:]),report_styles['BodyReport']));continue
+        story.append(Paragraph(rich(line),report_styles['BodyReport']))
     SimpleDocTemplate(str(OUTPUT/name),pagesize=A4,rightMargin=42,leftMargin=42,topMargin=40,bottomMargin=48,title=lines[0].lstrip('# '),author='Group 6').build(story,onFirstPage=footer,onLaterPages=footer)
 
 if __name__=='__main__':

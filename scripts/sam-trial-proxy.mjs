@@ -1,6 +1,6 @@
 import http from 'node:http';
 const cloud='https://cs663-gemini-service-847271842583.us-central1.run.app';
-const baseline=true;
+const baseline=!process.argv.includes('--tuned');
 const vision=`http://127.0.0.1:${baseline?8098:8099}`;
 http.createServer(async(req,res)=>{try{
  const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=Buffer.concat(chunks);
@@ -16,8 +16,8 @@ http.createServer(async(req,res)=>{try{
   const refs=[];for(let i=0;i<(object.referenceImageCount??1);i++){const r=await fetch(`${cloud}/objects/${object.id}/reference-images/${i}`,{headers});if(r.ok)refs.push(`data:${r.headers.get('content-type')};base64,${Buffer.from(await r.arrayBuffer()).toString('base64')}`);}
   const r=await fetch(vision+'/infer',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({object:{...object,referenceImageUris:refs},imageUri:input.imageUri})});res.writeHead(r.status,{'content-type':'application/json'});res.end(await r.text());return;
  }
- if(baseline && req.url==='/search/guidance'){
-  const input={...JSON.parse(body),modelVariant:'base'};
+ if(req.url==='/search/guidance'){
+  const input={...JSON.parse(body),modelVariant:baseline?'base':'tuned'};
   const r=await fetch(cloud+req.url,{method:'POST',headers,body:JSON.stringify(input),signal:AbortSignal.timeout(120000)});res.writeHead(r.status,{'content-type':'application/json'});res.end(await r.text());return;
  }
  const r=await fetch(cloud+req.url,{method:req.method,headers,...(body.length?{body}:{}),signal:AbortSignal.timeout(120000)});res.writeHead(r.status,{'content-type':r.headers.get('content-type')??'application/json'});res.end(Buffer.from(await r.arrayBuffer()));

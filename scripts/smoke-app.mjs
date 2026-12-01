@@ -1,7 +1,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
-const baseline=true;
+const baseline=!process.argv.includes('--tuned');
 const api=process.env.OBJECT_FINDER_TEST_API || `http://127.0.0.1:${baseline?3001:3000}`;
 const rows=JSON.parse(await readFile('../personal-object-finder-models/configs/drive_scene_manifest.json','utf8'));
 const row=rows[0];let token,objectId;
@@ -26,6 +26,7 @@ try{
  result.usedPretrainedDino=result.vision.model==='sam_dinov2_pretrained_trial';
  result.usedBaseGemini=result.guidance?.guidanceModel==='base_gemini';
  if(baseline && (!result.usedPretrainedDino || !result.usedBaseGemini))throw Error('Baseline model routing did not match the expected models');
+ if(!baseline && (!result.usedTrainedHead || !result.usedTunedGemini))throw Error('Fine-tuned model routing did not match the expected models');
  console.log(JSON.stringify({usedTrainedHead:result.usedTrainedHead,usedTunedGemini:result.usedTunedGemini,usedPretrainedDino:result.usedPretrainedDino,usedBaseGemini:result.usedBaseGemini,verification:result.guidance?.verification,guidance:result.guidance?.guidance},null,2));
 }catch(error){result.error=error.message;console.log(result.error);process.exitCode=1;}
 finally{
