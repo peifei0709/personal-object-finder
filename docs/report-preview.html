@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>final-report-draft</title>
+  <style>
+    /* Default styles provided by pandoc.
+    ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+    */
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="../tmp/report.css" />
+</head>
+<body>
+<h1 id="personal-object-finder">Personal Object Finder</h1>
+<p>CS 663 Project 2, Group 6<br />
+Mustafa Khattak, Fei Pei, Ndeye Coumba</p>
+<p>The report is ready for the available results. The video link and
+final presentation still need to be added after recording them.</p>
+<h2 id="overview">1. Overview</h2>
+<p>Personal Object Finder is an Android application for blind and
+low-vision users. The user registers a personal item with a name,
+description, and at least one photo. During a search, the user describes
+the item and moves the phone camera around the room. The system
+identifies the intended registered item, looks for it in camera frames,
+and gives a short spoken location instruction.</p>
+<h2 id="architecture">2. Architecture</h2>
+<pre class="text"><code>User request -&gt; registered-object retrieval -&gt; selected object
+                                                  |
+Camera frame -&gt; Grounding DINO -&gt; candidate crops |
+                              -&gt; Siamese MobileNetV3
+                              -&gt; temporal confirmation
+                              -&gt; fine-tuned Gemini
+                              -&gt; text and spoken guidance</code></pre>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>Component</th>
+<th>Responsibility</th>
+<th>Location</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Registered-object retrieval</td>
+<td>Select the user’s saved object and handle ambiguity</td>
+<td>Cloud Run API</td>
+</tr>
+<tr>
+<td>Grounding DINO Tiny</td>
+<td>Propose general object candidates</td>
+<td>Cloud Run vision service</td>
+</tr>
+<tr>
+<td>Fine-tuned Siamese MobileNetV3</td>
+<td>Match candidates to the personal object</td>
+<td>Cloud Run vision service</td>
+</tr>
+<tr>
+<td>Fine-tuned Gemini 3.5 Flash</td>
+<td>Describe the confirmed object’s location</td>
+<td>Vertex AI</td>
+</tr>
+<tr>
+<td>Android application</td>
+<td>Camera input, recent-frame confirmation, UI, and speech</td>
+<td>Mobile device</td>
+</tr>
+</tbody>
+</table>
+<h2 id="mobile-application">3. Mobile application</h2>
+<p>The application includes account creation, registration, search, and
+a base-versus-tuned Gemini comparison screen. Registration requires one
+photo; up to five views are optional. Search accepts a natural-language
+description, so the user does not need to remember the exact saved
+name.</p>
+<p>The camera samples frames while the user scans the room. A match must
+appear in at least two of the latest three processed frames. The app
+asks the user to keep scanning when the result is uncertain. After
+confirmation, Gemini generates one location sentence and Android reads
+it aloud.</p>
+<p>The report evidence includes registration, registration success,
+saved-object selection, scan progress, and a scan result in
+<code>docs/evidence/</code>. These screenshots come from the Android
+tablet test.</p>
+<figure>
+<img src="evidence/3.2-registration-two-photos.jpg"
+alt="Registration with two reference photos" />
+<figcaption aria-hidden="true">Registration with two reference
+photos</figcaption>
+</figure>
+<figure>
+<img src="evidence/3.4-saved-object-selection.jpg"
+alt="Saved object selection" />
+<figcaption aria-hidden="true">Saved object selection</figcaption>
+</figure>
+<figure>
+<img src="evidence/3.5-scan-in-progress.png" alt="Scan in progress" />
+<figcaption aria-hidden="true">Scan in progress</figcaption>
+</figure>
+<figure>
+<img src="evidence/3.6-scan-success-guidance.jpg"
+alt="Scan result and spoken guidance" />
+<figcaption aria-hidden="true">Scan result and spoken
+guidance</figcaption>
+</figure>
+<h2 id="cloud-and-storage">4. Cloud and storage</h2>
+<p>The Express API runs on Cloud Run. Firestore stores accounts,
+sessions, object metadata, and ownership. Registration images are stored
+in a private Cloud Storage bucket. Signed-in users can access only their
+own objects.</p>
+<p>Grounding DINO and Siamese MobileNetV3 run in a separate Cloud Run
+service. The API sends confirmed scenes to the tuned Gemini endpoint for
+guidance.</p>
+<h2 id="data">5. Data</h2>
+<p>The project uses four data sources. Public datasets support model
+development and Gemini tuning; the final mobile tests use
+group-collected phone photos.</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>Dataset</th>
+<th>Use</th>
+<th>Processing and split</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Washington RGB-D Object Dataset</td>
+<td>Public bootstrap data for instance-labelled object matching</td>
+<td>Selected household-object archives are downloaded by script,
+converted to image manifests, and split by capture sequence. The full
+dataset is not committed.</td>
+</tr>
+<tr>
+<td>CORe50</td>
+<td>Additional multi-view data for Model A</td>
+<td>A configured subset of 25 physical objects is sampled. Sessions are
+kept separate so training, validation, and test do not mix adjacent
+frames.</td>
+</tr>
+<tr>
+<td>Visual Genome relationships</td>
+<td>Multimodal Gemini supervised fine-tuning and held-out spatial
+evaluation</td>
+<td>The script keeps household scenes and supported relations, draws the
+target box, creates concise guidance labels, removes invalid or flagged
+rows, and keeps image IDs disjoint across splits.</td>
+</tr>
+<tr>
+<td>Group-collected phone photos</td>
+<td>Application registration images and final real-camera tests</td>
+<td>Photos cover body wash, body lotion, hand wash, brush cleanser,
+shampoo, and other daily objects. Reference views and scene views are
+separate. Tests include clutter, occlusion, distance, and absent-object
+cases.</td>
+</tr>
+</tbody>
+</table>
+<p>The Washington and CORe50 data support the Model A pipeline. The
+Visual Genome data provide reviewed spatial examples for Gemini tuning.
+Group phone images are used for the final application evaluation because
+public images do not reproduce phone blur, clutter, poor framing, or
+home environments.</p>
+<table>
+<thead>
+<tr>
+<th>Gemini split</th>
+<th style="text-align: right;">Examples</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Training</td>
+<td style="text-align: right;">100</td>
+</tr>
+<tr>
+<td>Validation</td>
+<td style="text-align: right;">22</td>
+</tr>
+<tr>
+<td>Held-out test</td>
+<td style="text-align: right;">31</td>
+</tr>
+<tr>
+<td>Unused reserve</td>
+<td style="text-align: right;">63</td>
+</tr>
+</tbody>
+</table>
+<p>Personal photos and raw datasets are not committed to GitHub. The
+repositories contain the download, conversion, annotation, split, and
+validation scripts. Public-image source URLs and dataset terms are
+recorded in the model repository’s dataset cards. Visual Genome
+annotations can be noisy, so generated rows are quality checked and
+human review is required before tuning upload.</p>
+<h2 id="model-a-results">6. Model A results</h2>
+<p>The Siamese model starts from MobileNetV3-Large. The staged run used
+6,000 training pairs, trained the projection head first, then unfroze
+the last three feature blocks. Training loss fell from 0.7011 to 0.1948.
+The selected epoch reached 0.9993 validation F1 and 0.8083 test F1.
+Validation F1 selected the checkpoint and threshold.</p>
+<table>
+<thead>
+<tr>
+<th>Model</th>
+<th style="text-align: right;">Accuracy</th>
+<th style="text-align: right;">Precision</th>
+<th style="text-align: right;">Recall</th>
+<th style="text-align: right;">F1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Pretrained MobileNetV3</td>
+<td style="text-align: right;">0.7653</td>
+<td style="text-align: right;">0.8651</td>
+<td style="text-align: right;">0.6287</td>
+<td style="text-align: right;">0.7282</td>
+</tr>
+<tr>
+<td>Fully unfrozen pilot</td>
+<td style="text-align: right;">0.6007</td>
+<td style="text-align: right;">0.5662</td>
+<td style="text-align: right;">0.8607</td>
+<td style="text-align: right;">0.6831</td>
+</tr>
+<tr>
+<td>Staged Siamese</td>
+<td style="text-align: right;">0.7637</td>
+<td style="text-align: right;">0.6799</td>
+<td style="text-align: right;">0.9967</td>
+<td style="text-align: right;">0.8083</td>
+</tr>
+</tbody>
+</table>
+<p>The staged model improved F1 by 0.0801 but produced 704 false
+positives. The application therefore confirms a match across recent
+frames and sends the scene to Gemini for the final location result.</p>
+<figure>
+<img src="evidence/model-results/model-a-training-curves.png"
+alt="Model A training curves" />
+<figcaption aria-hidden="true">Model A training curves</figcaption>
+</figure>
+<p>The model result contact sheets show both useful and failed
+predictions. The red sheet records the Grounding DINO and MobileNetV3
+stage. The green sheet records Gemini’s final check.</p>
+<h3 id="one-image-through-the-three-stages">One image through the three
+stages</h3>
+<p>The following example uses a water bottle scene from the Drive test
+set. The first image shows the candidate boxes proposed by Grounding
+DINO. The second shows the candidate selected by the MobileNetV3 matcher
+and its score. The last image shows the final Gemini location box. This
+example is also useful as a failure case: the local matcher selected a
+large, imprecise box, while Gemini returned a more focused final
+location.</p>
+<figure>
+<img
+src="../results/three-stage-example/01-grounding-dino-candidates.jpg"
+alt="Grounding DINO candidates" />
+<figcaption aria-hidden="true">Grounding DINO candidates</figcaption>
+</figure>
+<figure>
+<img src="../results/three-stage-example/02-mobilenetv3-selected.jpg"
+alt="MobileNetV3 selected candidate" />
+<figcaption aria-hidden="true">MobileNetV3 selected
+candidate</figcaption>
+</figure>
+<figure>
+<img src="../results/three-stage-example/03-gemini-final.jpg"
+alt="Gemini final location" />
+<figcaption aria-hidden="true">Gemini final location</figcaption>
+</figure>
+<figure>
+<img src="evidence/model-results/two-model-test-contact-sheet.jpg"
+alt="Two-model test results" />
+<figcaption aria-hidden="true">Two-model test results</figcaption>
+</figure>
+<figure>
+<img src="evidence/model-results/gemini-test-contact-sheet.jpg"
+alt="Gemini test results" />
+<figcaption aria-hidden="true">Gemini test results</figcaption>
+</figure>
+<h2 id="gemini-results">7. Gemini results</h2>
+<p>All three models below were evaluated on the same frozen 31-image
+test set. Detailed guidance requires the target name, scene region,
+spatial relation, reference object, and one-sentence format.</p>
+<table>
+<thead>
+<tr>
+<th>Model</th>
+<th style="text-align: right;">Target</th>
+<th style="text-align: right;">Region</th>
+<th style="text-align: right;">Relation</th>
+<th style="text-align: right;">Reference</th>
+<th style="text-align: right;">Detailed guidance</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Base Gemini</td>
+<td style="text-align: right;">100.0%</td>
+<td style="text-align: right;">61.3%</td>
+<td style="text-align: right;">41.9%</td>
+<td style="text-align: right;">64.5%</td>
+<td style="text-align: right;">22.6%</td>
+</tr>
+<tr>
+<td>Fine-tuned v1</td>
+<td style="text-align: right;">6.5%</td>
+<td style="text-align: right;">0.0%</td>
+<td style="text-align: right;">45.2%</td>
+<td style="text-align: right;">74.2%</td>
+<td style="text-align: right;">0.0%</td>
+</tr>
+<tr>
+<td>Fine-tuned v2</td>
+<td style="text-align: right;">100.0%</td>
+<td style="text-align: right;">96.8%</td>
+<td style="text-align: right;">38.7%</td>
+<td style="text-align: right;">77.4%</td>
+<td style="text-align: right;">32.3%</td>
+</tr>
+</tbody>
+</table>
+<p>V2 improved detailed guidance by 9.7 percentage points over the base
+model. Its relation accuracy was 3.2 points lower, so spatial reasoning
+remains a weakness.</p>
+<p>A preliminary four-photo phone test gave 75% complete-guidance
+accuracy for the base model and 50% for the tuned model. Four examples
+are not enough for a final conclusion, so the larger ten-image phone
+test is reported separately below.</p>
+<h2 id="grounding-dino">8. Grounding DINO</h2>
+<p>Grounding DINO uses a broad category phrase to propose boxes. The
+personalized matcher chooses among those candidates. If Grounding DINO
+misses the true object, later models cannot recover it.</p>
+<p>The candidate stage is affected by clutter, occlusion, low light,
+distance, and unusual viewpoints. The final Gemini step can reject some
+false candidates, but it cannot recover an object that is missing from
+the input frame.</p>
+<h2 id="full-system-evaluation">9. Full-system evaluation</h2>
+<p>Final tests must use the Android camera and previously unseen scenes.
+Each trial should record the object, registration condition, search
+condition, candidate detection, Model A result, Gemini result, response
+time, outcome, and first failure stage.</p>
+<p>Required conditions include normal light, changed viewpoint, partial
+occlusion, poor framing, clutter, distance, similar objects, low light,
+and an unseen room arrangement.</p>
+<p>Report success rate, false-confirmation rate, correct-rejection rate,
+average response time, and failures by stage. Include both successful
+and failed trials.</p>
+<p>The ten-image phone evaluation used three shampoo scenes, three
+hand-wash scenes, three brush-cleanser scenes, and one image without the
+requested target. Gemini made the correct present/absent decision in
+10/10 images. After checking the returned box and location sentence,
+6/10 results were useful. The average Gemini request took about 3.3
+seconds. The failures were mostly large boxes or a nearby bottle
+selected in a crowded scene.</p>
+<p>An additional Cloud Run smoke test used ten Drive scenes. Nine
+requests returned <code>matched</code>; one chair request returned a 502
+location-fallback error. This was recorded separately from the held-out
+ten-image result because it used a different set and did not have the
+same manual box review.</p>
+<h2 id="current-limitations">10. Current limitations</h2>
+<p>Model A has high recall but weak precision. Gemini follows the
+requested format more consistently after tuning, but it still makes
+spatial-relation errors. Grounding DINO candidate recall and end-to-end
+phone performance have not been measured. The datasets cover few
+objects, rooms, and users.</p>
+<h2 id="reproduction">11. Reproduction</h2>
+<ol type="1">
+<li>Install Node.js 20 or later and Android Studio.</li>
+<li>Clone the application repository and run
+<code>npm install</code>.</li>
+<li>Open <code>apps/mobile/android</code> in Android Studio.</li>
+<li>Complete Gradle sync, select a phone or emulator, and run
+<code>app</code>.</li>
+</ol>
+<p>The model repository contains the data preparation, MobileNetV3
+baseline, Siamese training, Gemini tuning, and evaluation scripts. Raw
+data and checkpoints are excluded from Git.</p>
+<p>The normal Android build uses the deployed Cloud Run API by default.
+A clean setup still needs Node.js, Android Studio, an Android device or
+emulator, and the API URL from the app configuration.</p>
+<h2 id="video-and-presentation">12. Video and presentation</h2>
+<p>The narrated YouTube link still needs to be added after recording.
+The video must show the Android camera, an unseen example, a successful
+result, and a failure or recovery case. It should not show code or
+notebooks.</p>
+<p>The final presentation still needs to cover the problem,
+architecture, models, data, training, application, results, failures,
+and lessons learned.</p>
+<h2 id="references">References</h2>
+<ol type="1">
+<li>S. Liu et al. “Grounding DINO: Marrying DINO with Grounded
+Pre-Training for Open-Set Object Detection.” ECCV, 2024.</li>
+<li>A. Howard et al. “Searching for MobileNetV3.” ICCV, 2019.</li>
+<li>G. Koch et al. “Siamese Neural Networks for One-shot Image
+Recognition.” ICML Workshop, 2015.</li>
+<li>R. Krishna et al. “Visual Genome: Connecting Language and Vision
+Using Crowdsourced Dense Image Annotations.” IJCV, 2017.</li>
+<li>University of Washington RGB-D Object Dataset.
+https://rgbd-dataset.cs.washington.edu/dataset/rgbd-dataset.php</li>
+<li>Google Cloud Gemini image tuning documentation.
+https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/tuning/image</li>
+</ol>
+</body>
+</html>

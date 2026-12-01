@@ -89,6 +89,16 @@ The staged model improved F1 by 0.0801 but produced 704 false positives. The app
 
 The model result contact sheets show both useful and failed predictions. The red sheet records the Grounding DINO and MobileNetV3 stage. The green sheet records Gemini's final check.
 
+### One image through the three stages
+
+The following example uses a water bottle scene from the Drive test set. The first image shows the candidate boxes proposed by Grounding DINO. The second shows the candidate selected by the MobileNetV3 matcher and its score. The last image shows the final Gemini location box. This example is also useful as a failure case: the local matcher selected a large, imprecise box, while Gemini returned a more focused final location.
+
+![Grounding DINO candidates](../results/three-stage-example/01-grounding-dino-candidates.jpg)
+
+![MobileNetV3 selected candidate](../results/three-stage-example/02-mobilenetv3-selected.jpg)
+
+![Gemini final location](../results/three-stage-example/03-gemini-final.jpg)
+
 ![Two-model test results](evidence/model-results/two-model-test-contact-sheet.jpg)
 
 ![Gemini test results](evidence/model-results/gemini-test-contact-sheet.jpg)
