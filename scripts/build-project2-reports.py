@@ -35,14 +35,12 @@ def assets():
     base=json.loads((MODELS/'results/gemini_guidance_base_on_v2_test.guidance-v2.summary.json').read_text())
     tuned=json.loads((MODELS/'results/gemini_guidance_v2_tuned.guidance-v2.summary.json').read_text())
     keys=['scene_region_accuracy','relation_accuracy','reference_accuracy','detailed_guidance_accuracy'];labels=['Image region','Relation','Landmark','Detailed guidance']
-    fig,ax=plt.subplots(figsize=(8,3.2));x=list(range(4))
+    fig,ax=plt.subplots(figsize=(8,2.5));x=list(range(4))
     ax.bar([i-.18 for i in x],[100*base[k] for k in keys],width=.36,label='Base Gemini',color='#93b3dd')
     ax.bar([i+.18 for i in x],[100*tuned[k] for k in keys],width=.36,label='Fine-tuned v2',color='#174ea6')
     ax.set_xticks(x,labels);ax.set_ylabel('Accuracy (%)');ax.set_ylim(0,110);ax.legend(loc='upper right',fontsize=8);ax.spines[['top','right']].set_visible(False)
     fig.tight_layout();fig.savefig(ASSETS/'gemini-comparison.png',dpi=180);plt.close(fig)
     composite(1,[('reference','Reference'),('sam','SAM candidates'),('dinov2','Trained DINOv2'),('tuned','Tuned Gemini')],'candy-stages.jpg')
-    composite(35,[('reference','Reference'),('tuned','Tuned Gemini')],'bodywash-example.jpg')
-    composite(8,[('reference','Reference'),('dinov2','Trained DINOv2'),('tuned','Wrong tuned box')],'lotion-failure.jpg')
     if (ROOT/'tmp/new-camera.png').exists():
         im=PILImage.open(ROOT/'tmp/new-camera.png').convert('RGB');im.thumbnail((900,1400));im.save(ASSETS/'camera-updated.jpg',quality=88)
 
@@ -103,7 +101,9 @@ def build(source,name):
             n=len(rows[0]);widths=([125,145,241] if n==3 else [145]+[(511-145)/(n-1)]*(n-1))
             if n==2:widths=[220,291]
             table=Table(data,colWidths=widths,repeatRows=1,hAlign='LEFT')
+            padding=6 if source.name=='04-model-results.md' else 7
             table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#e9f1ff')),('VALIGN',(0,0),(-1,-1),'TOP'),('LINEBELOW',(0,0),(-1,0),.7,colors.HexColor('#9cb5d8')),('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#f6f8fb')]),('LEFTPADDING',(0,0),(-1,-1),7),('RIGHTPADDING',(0,0),(-1,-1),7),('TOPPADDING',(0,0),(-1,-1),7),('BOTTOMPADDING',(0,0),(-1,-1),7)]))
+            table.setStyle(TableStyle([('TOPPADDING',(0,0),(-1,-1),padding),('BOTTOMPADDING',(0,0),(-1,-1),padding)]))
             story.extend([table,Spacer(1,9)]);continue
         image=re.match(r'!\[(.*?)\]\((.*?)\)',line)
         if image:
