@@ -8,7 +8,7 @@ Personal Object Finder | CS 663 Project 2 | Group 6
 
 ## Training results
 
-These are development experiments. The current yellow app uses pretrained DINOv2 and Base Gemini; it does not use the trained head or tuned Gemini. SAM remains pretrained. The DINOv2 backbone was frozen during head training.
+This report presents results for the trained DINOv2 matching head and fine-tuned Gemini, with pretrained models used for comparison. It covers the fine-tuned configuration described in Part 5. SAM remains pretrained, and the DINOv2 backbone was frozen during matching-head training.
 
 | Model | Training setup | Recorded result |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ Pretrained and trained DINOv2 rank the same SAM crops and choose the same candid
 
 <!-- DRIVE_TABLE -->
 
-Only 4/10 experimental head scores pass 0.5851. This is separate from the current app's pretrained matching route. Base returns valid box geometry in 10/10 cases and tuned Gemini in 9/10. Valid geometry and model match responses are not accuracy labels. Full manual scoring and new camera trials remain.
+Only 4/10 trained-head scores pass the validation-selected threshold of 0.5851. These diagnostic trials also evaluate below-threshold candidates for Gemini review. Base returns valid box geometry in 10/10 cases and tuned Gemini in 9/10. Valid geometry and model match responses are not accuracy labels. Full manual scoring and new camera trials remain.
 
 ## Successful examples
 
@@ -83,4 +83,4 @@ We tested both models on the same 31 held-out Visual Genome images, using the sa
 
 Fine-tuning improved image-region and landmark accuracy. Complete location guidance increased by 9.7 percentage points. However, spatial-relationship accuracy decreased, so the tuned model did not improve every part of the task.
 
-These test images already had the target marked. The results measure location descriptions, not the complete camera-search workflow. Our current yellow app uses Base Gemini.
+These test images already had the target marked. The results measure location descriptions, not the complete camera-search workflow. Base Gemini is the comparison baseline for the fine-tuned model.
