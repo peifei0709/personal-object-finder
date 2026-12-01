@@ -115,4 +115,5 @@ The course requires two final repositories. This repository is the mobile/backen
 
 Course completion and delivery status is tracked in [DELIVERABLES.md](DELIVERABLES.md).
 The current documentation report draft is in [docs/final-report-draft.md](docs/final-report-draft.md).
+The current PDF export is [CS663_Project2_Documentation_Report.pdf](output/pdf/CS663_Project2_Documentation_Report.pdf).
 

@@ -45,9 +45,16 @@ Grounding DINO and Siamese MobileNetV3 run in a separate Cloud Run service. The 
 
 ## 5. Data
 
-Model A uses selected instances from the Washington RGB-D Object Dataset. The pilot has three water bottles and three shampoo bottles. Capture sequences are separated into train, validation, and test sessions. Validation and test each contain 3,000 balanced pairs, including same-category hard negatives.
+The project uses four data sources. Public datasets support model development and Gemini tuning; the final mobile tests use group-collected phone photos.
 
-Gemini tuning uses Visual Genome household scenes with marked targets and short spatial instructions.
+| Dataset | Use | Processing and split |
+| --- | --- | --- |
+| Washington RGB-D Object Dataset | Public bootstrap data for instance-labelled object matching | Selected household-object archives are downloaded by script, converted to image manifests, and split by capture sequence. The full dataset is not committed. |
+| CORe50 | Additional multi-view data for Model A | A configured subset of 25 physical objects is sampled. Sessions are kept separate so training, validation, and test do not mix adjacent frames. |
+| Visual Genome relationships | Multimodal Gemini supervised fine-tuning and held-out spatial evaluation | The script keeps household scenes and supported relations, draws the target box, creates concise guidance labels, removes invalid or flagged rows, and keeps image IDs disjoint across splits. |
+| Group-collected phone photos | Application registration images and final real-camera tests | Photos cover body wash, body lotion, hand wash, brush cleanser, shampoo, and other daily objects. Reference views and scene views are separate. Tests include clutter, occlusion, distance, and absent-object cases. |
+
+The Washington and CORe50 data support the Model A pipeline. The Visual Genome data provide reviewed spatial examples for Gemini tuning. Group phone images are used for the final application evaluation because public images do not reproduce phone blur, clutter, poor framing, or home environments.
 
 | Gemini split | Examples |
 | --- | ---: |
@@ -56,7 +63,7 @@ Gemini tuning uses Visual Genome household scenes with marked targets and short 
 | Held-out test | 31 |
 | Unused reserve | 63 |
 
-Public data does not reproduce phone blur, clutter, poor framing, or home environments. The final evaluation therefore needs group-collected phone trials. Personal photos and raw datasets are not committed to GitHub.
+Personal photos and raw datasets are not committed to GitHub. The repositories contain the download, conversion, annotation, split, and validation scripts. Public-image source URLs and dataset terms are recorded in the model repository's dataset cards. Visual Genome annotations can be noisy, so generated rows are quality checked and human review is required before tuning upload.
 
 ## 6. Model A results
 
