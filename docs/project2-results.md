@@ -72,6 +72,21 @@ Open `temp\personal-object-finder\apps\mobile\android` in Android Studio and wai
 
 Expo generated most of the `apps/mobile/android` directory. We changed the Android settings and resources that our app needed. We did not write the Gradle or React Native dependency code. The submission does not include `node_modules`, build files, temporary screenshots, credentials, or local datasets.
 
+## Data documentation
+
+The project uses four data sources. Public datasets support model development and Gemini tuning; the final mobile tests use group-collected phone photos.
+
+| Dataset | Use in this project | Processing and split |
+| --- | --- | --- |
+| Washington RGB-D Object Dataset | Public bootstrap data for instance-labelled object matching | Selected household-object archives are downloaded by script, converted to image manifests, and split by capture sequence. The full dataset is not committed. |
+| CORe50 | Additional multi-view data for Model A | A configured subset of 25 physical objects is sampled. Sessions are kept separate: training, validation, and test sessions do not mix adjacent frames. |
+| Visual Genome relationships | Multimodal Gemini supervised fine-tuning and held-out spatial evaluation | The preparation script keeps household scenes and supported relations, draws the target box, creates concise guidance labels, removes invalid or flagged rows, and keeps image IDs disjoint across splits. Source image terms and URLs are retained in the dataset manifest. |
+| Group-collected phone photos | Application registration images and final real-camera tests | Photos cover body wash, body lotion, hand wash, brush cleanser, shampoo, and other daily objects. Reference views and scene views are kept separate. Test images include clutter, occlusion, distance, and absent-object cases. |
+
+No public dataset archive, credential, or raw private photo collection is committed to GitHub. The repositories contain the download, conversion, annotation, split, and validation scripts. Images used for the final report are consent-safe examples without unnecessary personal information.
+
+The main limitations are that public datasets do not fully match phone-camera conditions, Visual Genome labels can be noisy, and the group phone set is still small. Final evaluation therefore uses held-out phone scenes and reports both successful and failed cases.
+
 ## Section 3 - Testing
 
 ### 3.1 Starting the application
