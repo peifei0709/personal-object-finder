@@ -30,6 +30,8 @@ flowchart LR
 
 ## Submission links
 
+[Combined Documentation Report PDF for Canvas](output/pdf/current/Project2_Documentation_Report.pdf)
+
 | Item | Location |
 | --- | --- |
 | 1. Mobile source | This repository |
