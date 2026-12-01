@@ -9,6 +9,7 @@ export type GeminiInput = {
   guidanceStyle?: "broad" | "detailed";
   referenceImageBase64?: string;
   referenceMimeType?: "image/jpeg" | "image/png" | "image/webp";
+  referenceImages?: { data: string; mimeType: "image/jpeg" | "image/png" | "image/webp" }[];
 };
 
 export type GeminiLocation = {
@@ -33,6 +34,15 @@ export class UnconfiguredGeminiGateway implements GeminiGateway {
 }
 
 export class GoogleGeminiGateway implements GeminiGateway {
+  private async referenceParts(input: GeminiInput) {
+    const references = input.referenceImages?.length ? input.referenceImages :
+      input.referenceImageBase64 && input.referenceMimeType ? [{ data: input.referenceImageBase64, mimeType: input.referenceMimeType }] : [];
+    if (references.length > 5) throw new Error("At most five reference images are supported");
+    return (await Promise.all(references.map(async (reference, index) => [
+      { text: `Registered object, reference view ${index + 1} of ${references.length}:` },
+      { inlineData: { mimeType: "image/jpeg", data: (await sharp(Buffer.from(reference.data, "base64")).autoOrient().resize({ width: 1024, height: 1024, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer()).toString("base64") } },
+    ]))).flat();
+  }
   private readonly client: GoogleGenAI;
 
   constructor(
@@ -58,27 +68,21 @@ export class GoogleGeminiGateway implements GeminiGateway {
       .jpeg({ quality: 82 })
       .toBuffer()).toString("base64");
     mimeType = "image/jpeg";
-    const hasReference = Boolean(input.referenceImageBase64 && input.referenceMimeType);
-    const referenceImageBase64 = hasReference
-      ? (await sharp(Buffer.from(input.referenceImageBase64!, "base64"))
-        .resize({ width: 1024, height: 1024, fit: "inside", withoutEnlargement: true })
-        .jpeg({ quality: 82 })
-        .toBuffer()).toString("base64")
-      : undefined;
+    const referenceParts = await this.referenceParts(input);
+    const hasReference = referenceParts.length > 0;
     const prompt = input.guidanceStyle === "detailed"
       ? [
           "Help a blind or low-vision user locate the target object selected by the detector.",
           ...(input.box ? [`The detector's candidate pixel box is [left, top, right, bottom] = [${input.box.join(", ")}]. Focus on that region.`] : []),
           ...(hasReference ? [
-            "Compare the registered reference image with the object inside the red box in the current scene.",
-            "If they are not the same object, reply with MISMATCH: followed by one short reason.",
-            "If they are the same object, begin with MATCH: and continue with the location guidance.",
+            "All registered reference views show the same physical object from different angles. Compare all views with the current scene; a match to one view is sufficient. The reference views are not additional target objects.",
+            "Set verification to mismatch if the candidate is not the same registered object; otherwise set it to match. Follow the JSON format below.",
           ] : []),
-          "Reply with one concise sentence describing the surface that supports it and one or two nearby visible landmarks.",
+          "Give one or two short sentences, going from the broad location to the exact location: first name the visible supporting surface or container, then describe the target relative to one or two nearby visible landmarks. Example: 'The bottle is on the table, in front of the laptop and beside the mug.'",
           "Describe only the object inside the detector's candidate box; do not silently choose another similar object elsewhere in the scene.",
-          "Use practical directions such as next to, in front of, behind, or between. Do not give only a broad image region.",
+          "Use practical directions such as next to, in front of, behind, or between. Center of the image alone is not useful guidance. Only name surfaces and landmarks actually visible in the scene; do not infer a room from an object type.",
           "If a relationship is uncertain, omit it instead of guessing.",
-          "Return JSON only with this shape: {\"verification\":\"match\",\"box_2d\":[ymin,xmin,ymax,xmax],\"guidance\":\"one concise sentence\"}.",
+          "Return JSON only with this shape: {\"verification\":\"match\",\"box_2d\":[ymin,xmin,ymax,xmax],\"guidance\":\"one or two short location sentences\"}.",
           "box_2d must tightly enclose the exact registered object using integer coordinates from 0 to 1000.",
           "If the registered object is not present, return {\"verification\":\"mismatch\",\"box_2d\":null,\"guidance\":\"one short reason\"}.",
           `User question: ${input.prompt}`,
@@ -92,8 +96,7 @@ export class GoogleGeminiGateway implements GeminiGateway {
         ].join("\n");
     const imageParts = hasReference
       ? [
-          { text: "Registered reference image:" },
-          { inlineData: { mimeType: "image/jpeg", data: referenceImageBase64! } },
+          ...referenceParts,
           { text: "Current scene containing the detector's candidate object:" },
           { inlineData: { mimeType, data: imageBase64 } },
         ]
@@ -126,17 +129,14 @@ export class GoogleGeminiGateway implements GeminiGateway {
   }
 
   async locateBase(input: GeminiInput): Promise<GeminiLocation | null> {
-    if (!input.referenceImageBase64 || !input.referenceMimeType) return null;
+    const referenceParts = await this.referenceParts(input);
+    if (!referenceParts.length) return null;
     const scene = sharp(Buffer.from(input.imageBase64, "base64"));
     const metadata = await scene.metadata();
     const width = metadata.width ?? 1;
     const height = metadata.height ?? 1;
     const sceneBase64 = (await scene
       .resize({ width: 1536, height: 1536, fit: "inside", withoutEnlargement: true })
-      .jpeg({ quality: 82 })
-      .toBuffer()).toString("base64");
-    const referenceBase64 = (await sharp(Buffer.from(input.referenceImageBase64, "base64"))
-      .resize({ width: 1024, height: 1024, fit: "inside", withoutEnlargement: true })
       .jpeg({ quality: 82 })
       .toBuffer()).toString("base64");
     const response = await this.client.models.generateContent({
@@ -147,14 +147,14 @@ export class GoogleGeminiGateway implements GeminiGateway {
           {
             text: [
               "Find the exact registered object in the current scene.",
+              "All reference images are different views of one physical object. Compare all views; matching one view is sufficient.",
               "The object may be rotated, partly hidden, or showing its back.",
               "Return JSON only: {\"found\":true,\"box_2d\":[ymin,xmin,ymax,xmax],\"confidence\":0.0}.",
               "Coordinates must be integers from 0 to 1000. If it is not visible, return {\"found\":false}.",
               `Object information: ${input.prompt}`,
             ].join("\n"),
           },
-          { text: "Registered reference image:" },
-          { inlineData: { mimeType: "image/jpeg", data: referenceBase64 } },
+          ...referenceParts,
           { text: "Current scene:" },
           { inlineData: { mimeType: "image/jpeg", data: sceneBase64 } },
         ],

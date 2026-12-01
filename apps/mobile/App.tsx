@@ -8,6 +8,8 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  NativeModules,
+  Platform,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -17,8 +19,10 @@ import {
   View,
 } from "react-native";
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL
-  ?? "https://cs663-gemini-service-847271842583.us-central1.run.app";
+const API_URL: string = NativeModules.ObjectTracking?.apiUrl || process.env.EXPO_PUBLIC_API_URL
+  || "http://127.0.0.1:3001";
+const SAM_TRIAL = process.env.EXPO_PUBLIC_SAM_TRIAL !== "0";
+if (__DEV__) console.info("Object Finder model route", NativeModules.ObjectTracking?.modelVariant || "tuned", API_URL);
 
 type Tab = "search" | "register";
 type AuthMode = "login" | "register";
@@ -35,11 +39,26 @@ type FrameResult = {
 const FRAME_INTERVAL_MS = 1_000;
 const MATCH_CONFIDENCE = 0.85;
 const IMMEDIATE_MATCH_CONFIDENCE = 0.93;
+// A review candidate is not a confirmed match. Gemini must still verify it.
+const REVIEW_CANDIDATE_FLOOR = 0.30;
 const MIN_REFERENCE_IMAGES = 1;
 const MAX_REFERENCE_IMAGES = 5;
 const SESSION_KEY = "object-finder-session";
+let lastSpokenText = "";
+let lastSpokenAt = 0;
+let speechGeneration = 0;
+function announce(text: string, repeat = false) {
+  if (!text.trim() || (!repeat && text === lastSpokenText && Date.now() - lastSpokenAt < 2500)) return;
+  lastSpokenText = text; lastSpokenAt = Date.now();
+  const generation = ++speechGeneration;
+  void Speech.stop().then(() => { if (generation === speechGeneration) Speech.speak(text, { rate: 0.9, language: "en-US", onStart: () => console.info("Voice playback started"), onError: () => console.warn("Voice playback failed") }); });
+}
+function spokenAlert(title: string, message?: string, buttons?: Parameters<typeof Alert.alert>[2]) {
+  announce(`${title}. ${message ?? ""}`);
+  Alert.alert(title, message, buttons);
+}
 
-export default function App() {
+export default function App({ trackingEnabled = false }: { trackingEnabled?: boolean } = {}) {
   const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [authLoading, setAuthLoading] = useState(true);
   const [authToken, setAuthToken] = useState<string>();
@@ -59,6 +78,11 @@ export default function App() {
   const [referenceImages, setReferenceImages] = useState<string[]>([]);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(false);
+  const [tracking, setTracking] = useState(false);
+  const [trackingId, setTrackingId] = useState<string>();
+  const trackingWanted = useRef(false);
+  const trackingGeneration = useRef(0);
+  const trackingSpeechAt = useRef(0);
   const [cameraReady, setCameraReady] = useState(false);
   const [scanMessage, setScanMessage] = useState("");
   const [frameCount, setFrameCount] = useState(0);
@@ -69,6 +93,17 @@ export default function App() {
   const recentEvidence = useRef<boolean[]>([]);
   const latestMatch = useRef<{ imageUri: string; box: [number, number, number, number]; width: number; height: number } | undefined>(undefined);
   const [foundResult, setFoundResult] = useState<{ imageUri: string; box: [number, number, number, number]; width: number; height: number }>();
+
+  useEffect(() => { if (scanMessage && !scanMessage.includes("Scanning stopped")) announce(scanMessage); }, [scanMessage]);
+  useEffect(() => { if (authError) announce(authError); }, [authError]);
+  useEffect(() => { if (!authLoading) announce(authToken ? (tab === "register" ? "Register an object. Enter a name and add one to five reference photos. Description is optional." : "Find object. Choose a saved item by its photo or describe what you need.") : "Personal Object Finder. Sign in or create an account."); }, [authToken, authLoading, tab]);
+  useEffect(() => { if (status) announce(status === "not_found" ? "No registered object matches that description." : results.length ? `${results.length} saved objects found. ${results.map(r => r.object.name).join(", ")}. Choose the one you want.` : "No matching saved objects."); }, [status, results]);
+
+  function readCurrentScreen() {
+    announce(tab === "register"
+      ? `Register an object. Name: ${name || "not entered"}. Description ${description || "not entered, optional"}. ${referenceImages.length} reference photos added. You can take a photo, upload a photo, or register the object.`
+      : `Find object. Saved items: ${registeredObjects.map(o => o.name).join(", ") || "none"}. ${selectedObject ? `${selectedObject.name} selected. Use the camera or upload a scene photo.` : "Choose an item to begin."} ${scanMessage}`, true);
+  }
 
   useEffect(() => {
     async function restoreSession() {
@@ -134,10 +169,34 @@ export default function App() {
   }, [authToken]);
 
   function selectObject(object: RegisteredObjectSummary) {
+    stopCameraSearch();
     setSelectedObject(object);
     setFoundResult(undefined);
     setScanMessage("");
-    Speech.speak(`${object.name} selected.`, { rate: 0.9, language: "en-US" });
+    announce(`${object.name} selected. Use the camera or upload a scene photo.`);
+  }
+
+  function confirmDeleteObject(object: RegisteredObjectSummary) {
+    spokenAlert(`Delete ${object.name}?`, "This removes the saved object and its reference photos from your account.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: () => void deleteRegisteredObject(object) },
+    ]);
+  }
+
+  async function deleteRegisteredObject(object: RegisteredObjectSummary) {
+    setBusy(true);
+    try {
+      const response = await fetch(`${API_URL}/objects/${object.id}`, { method: "DELETE", headers: protectedHeaders() });
+      if (!response.ok && response.status !== 404) throw new Error("Delete failed");
+      setRegisteredObjects(items => items.filter(item => item.id !== object.id));
+      setResults(items => items.filter(item => item.object.id !== object.id));
+      if (selectedObject?.id === object.id) {
+        stopCameraSearch(); setSelectedObject(undefined); setFoundResult(undefined); setScanMessage("");
+      }
+      announce(`${object.name} deleted.`);
+    } catch {
+      spokenAlert("Could not delete", "Please check your connection and try again.");
+    } finally { setBusy(false); }
   }
 
   async function submitAuthentication() {
@@ -158,6 +217,7 @@ export default function App() {
       await SecureStore.setItemAsync(SESSION_KEY, body.token);
       setAuthToken(body.token);
       setAuthPassword("");
+      announce(authMode === "login" ? "Signed in successfully." : "Account created successfully.");
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -166,6 +226,7 @@ export default function App() {
   }
 
   async function logout() {
+    stopCameraSearch();
     await Speech.stop();
     if (authToken) {
       await fetch(`${API_URL}/auth/logout`, {
@@ -176,12 +237,13 @@ export default function App() {
     await SecureStore.deleteItemAsync(SESSION_KEY);
     setAuthToken(undefined);
     setAuthPassword("");
+    announce("Signed out.");
   }
 
   async function capturePhoto(): Promise<string | undefined> {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission.granted) {
-      Alert.alert("Camera permission needed", "Camera access is required to register and find objects.");
+      spokenAlert("Camera permission needed", "Camera access is required to register and find objects.");
       return undefined;
     }
     const result = await ImagePicker.launchCameraAsync({ quality: 0.5, base64: true });
@@ -194,35 +256,37 @@ export default function App() {
 
   async function takeReferencePhoto() {
     if (referenceImages.length >= MAX_REFERENCE_IMAGES) {
-      Alert.alert("Reference limit reached", `You can add up to ${MAX_REFERENCE_IMAGES} reference images.`);
+      spokenAlert("Reference limit reached", `You can add up to ${MAX_REFERENCE_IMAGES} reference images.`);
       return;
     }
     const photo = await capturePhoto();
-    if (photo) setReferenceImages((images) => [...images, photo].slice(0, MAX_REFERENCE_IMAGES));
+    if (photo) { setReferenceImages((images) => [...images, photo].slice(0, MAX_REFERENCE_IMAGES)); announce(`Reference photo added. ${referenceImages.length + 1} photos ready.`); }
   }
 
   async function uploadReferencePhoto() {
     if (referenceImages.length >= MAX_REFERENCE_IMAGES) {
-      Alert.alert("Reference limit reached", `You can add up to ${MAX_REFERENCE_IMAGES} reference images.`);
+      spokenAlert("Reference limit reached", `You can add up to ${MAX_REFERENCE_IMAGES} reference images.`);
       return;
     }
     const image = await chooseImageFile();
-    if (image) setReferenceImages((images) => [...images, image].slice(0, MAX_REFERENCE_IMAGES));
+    if (image) { setReferenceImages((images) => [...images, image].slice(0, MAX_REFERENCE_IMAGES)); announce(`Reference photo added. ${referenceImages.length + 1} photos ready.`); }
   }
 
   function removeReferencePhoto(index: number) {
     setReferenceImages((images) => images.filter((_, imageIndex) => imageIndex !== index));
+    announce(`Reference photo removed. ${referenceImages.length - 1} photos remaining.`);
   }
 
   async function registerObject() {
-    if (!name.trim() || !description.trim() || referenceImages.length < MIN_REFERENCE_IMAGES) {
-      Alert.alert(
+    if (!name.trim() || referenceImages.length < MIN_REFERENCE_IMAGES) {
+      spokenAlert(
         "Missing information",
-        "Add a name, description, and one reference image. Extra angles are optional.",
+        "Add a name and one reference image. Description and extra angles are optional.",
       );
       return;
     }
     setBusy(true);
+    announce("Saving your object.");
     try {
       const response = await fetch(`${API_URL}/objects`, {
         method: "POST",
@@ -240,9 +304,9 @@ export default function App() {
       }
       setName(""); setDescription(""); setContext(""); setReferenceImages([]);
       await loadRegisteredObjects();
-      Alert.alert("Registered", "The object is ready to be found using a natural-language description.");
+      spokenAlert("Registered", "Your object is ready. Choose it in Find object to start looking.");
     } catch (error) {
-      Alert.alert("Registration failed", error instanceof Error ? error.message : String(error));
+      spokenAlert("Registration failed", error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
@@ -263,7 +327,7 @@ export default function App() {
       setStatus(body.status);
       setSelectedObject(body.status === "selected" && body.results.length > 0 ? body.results[0].object : undefined);
     } catch (error) {
-      Alert.alert("Cannot reach the server", String(error));
+      spokenAlert("Cannot reach the server", "Please check your connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -271,12 +335,24 @@ export default function App() {
 
   async function startCameraSearch() {
     if (!selectedObject) return;
+    if (Platform.OS === "android" && NativeModules.ObjectTracking) {
+      try {
+        await NativeModules.ObjectTracking.open(API_URL, authToken ?? "", selectedObject.id, selectedObject.name);
+      } catch {
+        spokenAlert("Camera unavailable", "Please try opening the camera again.");
+      }
+      return;
+    }
     const permission = cameraPermission?.granted ? cameraPermission : await requestCameraPermission();
     if (!permission.granted) {
-      Alert.alert("Camera permission needed", "Camera access is required to find objects.");
+      spokenAlert("Camera permission needed", "Camera access is required to find objects.");
       return;
     }
     recentEvidence.current = [];
+    trackingWanted.current = trackingEnabled;
+    trackingGeneration.current += 1;
+    setTracking(trackingEnabled);
+    setTrackingId(undefined);
     latestMatch.current = undefined;
     setFoundResult(undefined);
     await Speech.stop();
@@ -288,22 +364,23 @@ export default function App() {
   }
 
   async function uploadScenePhoto() {
+    stopCameraSearch();
     if (!selectedObject) return;
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       quality: 0.45,
       base64: true,
     });
-    if (result.canceled) return;
+    if (result.canceled) { announce("No scene photo selected."); return; }
     const asset = result.assets[0];
     if (!asset.base64) {
-      Alert.alert("Image unavailable", "The selected image could not be opened. Please choose another image.");
+      spokenAlert("Image unavailable", "The selected image could not be opened. Please choose another image.");
       return;
     }
     setBusy(true);
     setFoundResult(undefined);
     setFrameCount(1);
-    setScanMessage(`Running Grounding DINO and MobileNetV3 for ${selectedObject.name}...`);
+    setScanMessage(`Looking for ${selectedObject.name}...`);
     try {
       const imageUri = `data:${asset.mimeType ?? "image/jpeg"};base64,${asset.base64}`;
       const response = await fetch(`${API_URL}/search/frame`, {
@@ -316,21 +393,21 @@ export default function App() {
       });
       const body = await response.json() as FrameResult;
       if (body.status === "vision_service_error" || body.status === "model_not_connected") {
-        setScanMessage("The Grounding DINO and MobileNetV3 service is unavailable. Please try again shortly.");
+        setScanMessage("Object search is unavailable. Please try again shortly.");
         return;
       }
       if (!response.ok) throw new Error(body.error ?? "Frame processing failed");
-      if (body.status !== "matched" || !body.box) {
+      const reviewCandidate = SAM_TRIAL && body.status === "uncertain" && (body.confidence ?? 0) >= REVIEW_CANDIDATE_FLOOR;
+      if ((body.status !== "matched" && !reviewCandidate) || !body.box) {
         const reason = body.status === "uncertain"
-          ? "The models found a possible object, but the personalized match was not confident enough."
-          : `${selectedObject.name} was not found by the three-model pipeline.`;
+          ? "I found a possible object, but could not confirm it is your item."
+          : `I could not find ${selectedObject.name} in this photo.`;
         setScanMessage(`${reason} Try another photo or angle.`);
         return;
       }
       const match = { imageUri, box: body.box, width: asset.width, height: asset.height };
       latestMatch.current = match;
-      setFoundResult(match);
-      setScanMessage(`Grounding DINO and MobileNetV3 matched ${selectedObject.name}. Getting Gemini guidance...`);
+      setScanMessage(`Checking the location of ${selectedObject.name}...`);
       await requestLocationGuidance(match, false);
     } catch {
       setScanMessage("The uploaded photo could not be checked. Please try again.");
@@ -340,6 +417,11 @@ export default function App() {
   }
 
   function stopCameraSearch() {
+    trackingWanted.current = false;
+    trackingGeneration.current += 1;
+    setTracking(false);
+    setTrackingId(undefined);
+    setFoundResult(undefined);
     setScanning(false);
     frameInFlight.current = false;
     if (!scanMessage.startsWith("Found")) setScanMessage("Scanning stopped.");
@@ -364,6 +446,7 @@ export default function App() {
     allowCorrection = true,
   ) {
     if (!selectedObject) return;
+    const guidanceGeneration = trackingGeneration.current;
     try {
       const response = await fetch(`${API_URL}/search/guidance`, {
         method: "POST",
@@ -376,6 +459,7 @@ export default function App() {
         box_2d?: [number, number, number, number];
         error?: string;
       };
+      if (guidanceGeneration !== trackingGeneration.current) return;
       if (!response.ok || !body.guidance) throw new Error(body.error ?? "Guidance unavailable");
       if (body.verification === "mismatch") {
         if (allowCorrection) {
@@ -384,17 +468,18 @@ export default function App() {
           if (correctedBox) {
             const corrected = { ...match, box: correctedBox };
             latestMatch.current = corrected;
-            setFoundResult(corrected);
             setScanMessage(`Found ${selectedObject.name}. Getting location guidance...`);
             await requestLocationGuidance(corrected, false);
             return;
           }
         }
         const retryMessage = `I could not confirm the exact ${selectedObject.name}. Move closer or try another angle.`;
+        setTracking(false);
+        setFoundResult(undefined);
         setScanMessage(retryMessage);
-        Speech.speak(retryMessage, { rate: 0.9, language: "en-US" });
         return;
       }
+      if (body.verification !== "match" || !body.box_2d) throw new Error("No verified final box");
       if (body.box_2d) {
         const [ymin, xmin, ymax, xmax] = body.box_2d;
         const finalMatch = {
@@ -407,15 +492,29 @@ export default function App() {
           ] as [number, number, number, number],
         };
         latestMatch.current = finalMatch;
-        setFoundResult(finalMatch);
+        if (!trackingWanted.current) setFoundResult(finalMatch);
+        if (trackingWanted.current) {
+          const generation = trackingGeneration.current;
+          setScanMessage("Finding the target in the current camera view. Keep the camera steady.");
+          const current = await cameraRef.current?.takePictureAsync({ base64: true, quality: 0.35, shutterSound: false });
+          if (!current?.base64) throw new Error("No current camera frame");
+          const started = await fetch(`${API_URL}/track/start`, {
+            method: "POST", headers: protectedHeaders(),
+            body: JSON.stringify({ imageUri: finalMatch.imageUri, currentImageUri: `data:image/jpeg;base64,${current.base64}`, box: [finalMatch.box[0] / match.width, finalMatch.box[1] / match.height, finalMatch.box[2] / match.width, finalMatch.box[3] / match.height] }),
+          });
+          const session = await started.json() as { sessionId?: string; status?: string };
+          if (!started.ok || !session.sessionId) throw new Error("Tracking unavailable");
+          if (!trackingWanted.current || generation !== trackingGeneration.current) return;
+          setTrackingId(session.sessionId);
+        }
       }
       const message = `Found ${selectedObject.name}. ${body.guidance}`;
       setScanMessage(message);
-      Speech.speak(body.guidance, { rate: 0.9, language: "en-US" });
     } catch {
-      const message = `Found ${selectedObject.name}, but detailed location guidance is unavailable.`;
+      setFoundResult(undefined);
+      setTracking(false);
+      const message = `I could not confirm the location of ${selectedObject.name}. Please try another photo or angle.`;
       setScanMessage(message);
-      Speech.speak(message, { rate: 0.9, language: "en-US" });
     }
   }
 
@@ -431,7 +530,6 @@ export default function App() {
       if (!box) return false;
       const match = { imageUri, box, width, height };
       latestMatch.current = match;
-      setFoundResult(match);
       setScanMessage(`Found ${selectedObject.name}. Getting location guidance...`);
       void requestLocationGuidance(match);
       return true;
@@ -441,11 +539,46 @@ export default function App() {
   }
 
   useEffect(() => {
+    if (!trackingId || !tracking || !cameraReady) return;
+    let cancelled = false;
+    let inFlight = false;
+    async function updateTracking() {
+      if (inFlight || !cameraRef.current) return;
+      inFlight = true;
+      try {
+        const photo = await cameraRef.current.takePictureAsync({ base64: true, quality: 0.35, shutterSound: false });
+        if (!photo?.base64) throw new Error("No tracking frame");
+        const imageUri = `data:image/jpeg;base64,${photo.base64}`;
+        const response = await fetch(`${API_URL}/track/update`, { method: "POST", headers: protectedHeaders(), body: JSON.stringify({ sessionId: trackingId, imageUri }), signal: AbortSignal.timeout(10000) });
+        const result = await response.json() as { status?: string; box?: number[]; trend?: string };
+        if (cancelled) return;
+        if (!response.ok || result.status !== "tracking" || !result.box) throw new Error("Target lost");
+        const [x, y, X, Y] = result.box;
+        setFoundResult({ imageUri, width: photo.width, height: photo.height, box: [x * photo.width, y * photo.height, X * photo.width, Y * photo.height] });
+        const message = result.trend === "possibly_closer" ? "The object may be closer to the camera." : result.trend === "possibly_farther" ? "The object may be farther from the camera." : "Following the object. Move the camera slowly.";
+        setScanMessage(message);
+        if (result.trend !== "steady" && Date.now() - trackingSpeechAt.current > 8000) {
+          trackingSpeechAt.current = Date.now();
+          announce(message);
+        }
+      } catch {
+        if (cancelled) return;
+        setFoundResult(undefined); setTracking(false); setTrackingId(undefined);
+        trackingWanted.current = false;
+        setScanMessage("Tracking lost. Please find the object again.");
+      } finally { inFlight = false; }
+    }
+    const timer = setInterval(() => void updateTracking(), 1000);
+    return () => { cancelled = true; clearInterval(timer); void fetch(`${API_URL}/track/stop`, { method: "POST", headers: protectedHeaders(), body: JSON.stringify({ sessionId: trackingId, imageUri: "" }) }).catch(() => undefined); };
+  }, [trackingId, tracking, cameraReady]);
+
+  useEffect(() => {
     if (!scanning || !cameraReady || !selectedObject) return;
 
     async function processFrame() {
       if (frameInFlight.current || !cameraRef.current || !selectedObject) return;
       if (captureAttempts.current >= 3) {
+        setTracking(false);
         setScanMessage("No reliable match after three photos. Move closer or try another angle, then scan again.");
         setScanning(false);
         return;
@@ -464,12 +597,11 @@ export default function App() {
             imageUri,
           }),
         });
-        const geminiBox = await locateWithGemini(imageUri).catch(() => undefined);
+        const geminiBox = SAM_TRIAL ? undefined : await locateWithGemini(imageUri).catch(() => undefined);
         if (geminiBox) {
           setFrameCount((count) => count + 1);
           const match = { imageUri, box: geminiBox, width: photo.width, height: photo.height };
           latestMatch.current = match;
-          setFoundResult(match);
           setScanning(false);
           setScanMessage(`Found ${selectedObject.name}. Getting location guidance...`);
           void visionRequest.catch(() => undefined);
@@ -479,11 +611,13 @@ export default function App() {
         const response = await visionRequest;
         const body = await response.json() as FrameResult;
         if (body.status === "vision_service_error") {
+          setTracking(false);
           setScanMessage("Vision models are starting. Wait a moment, then tap the camera button to try again.");
           setScanning(false);
           return;
         }
         if (body.status === "model_not_connected") {
+          setTracking(false);
           setScanMessage("Camera sampling works, but the vision model service is not connected yet.");
           setScanning(false);
           return;
@@ -491,7 +625,7 @@ export default function App() {
         if (!response.ok) throw new Error(body.error ?? "Frame processing failed");
 
         setFrameCount((count) => count + 1);
-        const strongMatch = body.status === "matched" && (body.confidence ?? 0) >= MATCH_CONFIDENCE;
+        const strongMatch = body.status === "matched" && (body.confidence ?? 0) >= (SAM_TRIAL ? 0.30 : MATCH_CONFIDENCE);
         if (strongMatch && body.box) latestMatch.current = {
           imageUri,
           box: body.box,
@@ -501,13 +635,12 @@ export default function App() {
         recentEvidence.current = [...recentEvidence.current, strongMatch].slice(-5);
         const latestThree = recentEvidence.current.slice(-3);
         const confirmations = latestThree.filter(Boolean).length;
-        const immediateMatch = strongMatch && (body.confidence ?? 0) >= IMMEDIATE_MATCH_CONFIDENCE;
+        const immediateMatch = strongMatch && (SAM_TRIAL || (body.confidence ?? 0) >= IMMEDIATE_MATCH_CONFIDENCE);
 
         if (immediateMatch || (latestThree.length === 3 && confirmations >= 2)) {
           setScanMessage(`Found ${selectedObject.name}. Getting location guidance...`);
           setScanning(false);
           if (latestMatch.current) {
-            setFoundResult(latestMatch.current);
             void requestLocationGuidance(latestMatch.current);
           }
         } else if (body.status === "matched" || body.status === "uncertain") {
@@ -515,6 +648,7 @@ export default function App() {
             setScanning(false);
             const foundByFallback = await requestGeminiFallback(imageUri, photo.width, photo.height);
             if (!foundByFallback) {
+              setTracking(false);
               setScanMessage("No reliable match after three photos. Move closer or try another angle, then scan again.");
             }
           } else {
@@ -525,6 +659,7 @@ export default function App() {
             setScanning(false);
             const foundByFallback = await requestGeminiFallback(imageUri, photo.width, photo.height);
             if (!foundByFallback) {
+              setTracking(false);
               setScanMessage("Not found after three photos. Move closer or try another angle, then scan again.");
             }
           } else {
@@ -533,6 +668,7 @@ export default function App() {
         }
       } catch (error) {
         setScanMessage(`Scanning stopped: ${String(error)}`);
+        setTracking(false);
         setScanning(false);
       } finally {
         frameInFlight.current = false;
@@ -572,6 +708,7 @@ export default function App() {
               autoCorrect={false}
               textContentType="username"
               accessibilityLabel="Username"
+              onFocus={() => announce("Username field.")}
             />
             <Text style={styles.label}>Password</Text>
             <TextInput
@@ -581,6 +718,7 @@ export default function App() {
               secureTextEntry
               textContentType={authMode === "login" ? "password" : "newPassword"}
               accessibilityLabel="Password"
+              onFocus={() => announce("Password field. Your password will not be read aloud.")}
               onSubmitEditing={() => void submitAuthentication()}
             />
             {authError ? <Text style={styles.error}>{authError}</Text> : null}
@@ -611,6 +749,7 @@ export default function App() {
         <Text style={styles.title}>Personal Object Finder</Text>
         <Text style={styles.subtitle}>Choose a saved item or describe what you need. Controls and results are labeled for TalkBack.</Text>
         <SecondaryButton label="Sign out" onPress={() => void logout()} disabled={busy} />
+        <SecondaryButton label="Read this screen aloud" onPress={readCurrentScreen} disabled={false} />
 
         <View style={styles.tabs}>
           <TabButton label="Find object" active={tab === "search"} onPress={() => setTab("search")} />
@@ -656,9 +795,11 @@ export default function App() {
                 ))}
               </ScrollView>
             )}
+            {selectedObject && <SecondaryButton label={`Delete ${selectedObject.name}`} onPress={() => confirmDeleteObject(selectedObject)} disabled={busy} />}
             <Text style={styles.label} accessibilityRole="header">Or describe what you need</Text>
             <TextInput
               accessibilityLabel="Describe the object to find"
+              onFocus={() => announce("Describe the object you want to find, or choose a saved photo above.")}
               style={styles.input}
               value={query}
               onChangeText={setQuery}
@@ -697,7 +838,7 @@ export default function App() {
                 </View>
               </Pressable>
             ))}
-            {selectedObject && !scanning && (
+            {selectedObject && !scanning && !tracking && (
               <View style={styles.searchActions}>
                 <PrimaryButton
                   label={visionState === "warming" ? "Preparing vision models..." : `Use camera to find ${selectedObject.name}`}
@@ -711,18 +852,20 @@ export default function App() {
                 />
               </View>
             )}
-            {selectedObject && scanning && (
+            {selectedObject && (scanning || tracking) && (
               <View style={styles.scanner}>
                 <CameraView
                   ref={cameraRef}
-                  style={styles.camera}
+                  style={[styles.camera, trackingId && foundResult ? { aspectRatio: foundResult.width / foundResult.height } : undefined]}
                   facing="back"
                   onCameraReady={() => setCameraReady(true)}
-                />
-                <PrimaryButton label="Stop scanning" onPress={stopCameraSearch} disabled={false} />
+                >
+                  {trackingId && foundResult && <View pointerEvents="none" style={[styles.foundBox, { left: `${foundResult.box[0] / foundResult.width * 100}%`, top: `${foundResult.box[1] / foundResult.height * 100}%`, width: `${(foundResult.box[2] - foundResult.box[0]) / foundResult.width * 100}%`, height: `${(foundResult.box[3] - foundResult.box[1]) / foundResult.height * 100}%` }]} />}
+                </CameraView>
+                <PrimaryButton label={trackingId ? "Stop following" : "Stop scanning"} onPress={stopCameraSearch} disabled={false} />
               </View>
             )}
-            {foundResult && (
+            {foundResult && !tracking && (
               <View style={[styles.foundImageWrap, { aspectRatio: foundResult.width / foundResult.height }]}>
                 <Image source={{ uri: foundResult.imageUri }} style={styles.foundImage} accessibilityLabel="Detected object with red location box" />
                 <View
@@ -747,15 +890,16 @@ export default function App() {
                 {scanMessage} {frameCount > 0 ? `Frames processed: ${frameCount}.` : ""}
               </Text>
             )}
+            {scanMessage && <SecondaryButton label="Repeat the last message" onPress={() => announce(scanMessage, true)} disabled={false} />}
           </View>
         ) : tab === "register" ? (
           <View style={styles.card}>
             <Text style={styles.label}>Object name</Text>
-            <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="Bathroom shampoo" />
-            <Text style={styles.label}>Description</Text>
-            <TextInput style={styles.input} value={description} onChangeText={setDescription} placeholder="Blue bottle used for washing hair" multiline />
+            <TextInput accessibilityLabel="Object name" onFocus={() => announce("Object name. Required.")} style={styles.input} value={name} onChangeText={setName} placeholder="Bathroom shampoo" />
+            <Text style={styles.label}>Description (optional)</Text>
+            <TextInput accessibilityLabel="Description, optional" onFocus={() => announce("Description. Optional.")} style={styles.input} value={description} onChangeText={setDescription} placeholder="Blue bottle used for washing hair" multiline />
             <Text style={styles.label}>Where or how is it used? (optional)</Text>
-            <TextInput style={styles.input} value={context} onChangeText={setContext} placeholder="In the shower" />
+            <TextInput accessibilityLabel="Where or how is it used, optional" onFocus={() => announce("Where or how is it used? Optional.")} style={styles.input} value={context} onChangeText={setContext} placeholder="In the shower" />
             <Text style={styles.helper}>
               One photo is enough. Extra angles are optional and may improve matching.
             </Text>
@@ -807,7 +951,7 @@ export default function App() {
 async function chooseImageFile(): Promise<string | undefined> {
   const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!permission.granted) {
-    Alert.alert("Photo permission needed", "Photo access is required to upload a reference image.");
+    spokenAlert("Photo permission needed", "Photo access is required to upload a reference image.");
     return undefined;
   }
   const result = await ImagePicker.launchImageLibraryAsync({
@@ -819,20 +963,20 @@ async function chooseImageFile(): Promise<string | undefined> {
 
   const asset = result.assets[0];
   if (asset.base64) return `data:${asset.mimeType ?? "image/jpeg"};base64,${asset.base64}`;
-  Alert.alert("Image unavailable", "The selected image could not be compressed. Please choose another image.");
+  spokenAlert("Image unavailable", "The selected image could not be compressed. Please choose another image.");
   return undefined;
 }
 
 function TabButton({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
-  return <Pressable onPress={onPress} style={[styles.tab, active && styles.activeTab]}><Text style={active && styles.activeTabText}>{label}</Text></Pressable>;
+  return <Pressable accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={label} onPress={() => { announce(label); onPress(); }} style={[styles.tab, active && styles.activeTab]}><Text style={active && styles.activeTabText}>{label}</Text></Pressable>;
 }
 
 function PrimaryButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled: boolean }) {
-  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[styles.button, disabled && styles.disabled]}><Text style={styles.buttonText}>{label}</Text></Pressable>;
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={() => { announce(label); onPress(); }} style={[styles.button, disabled && styles.disabled]}><Text style={styles.buttonText}>{label}</Text></Pressable>;
 }
 
 function SecondaryButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled: boolean }) {
-  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[styles.secondaryButton, disabled && styles.disabled]}><Text style={styles.secondaryButtonText}>{label}</Text></Pressable>;
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={() => { announce(label); onPress(); }} style={[styles.secondaryButton, disabled && styles.disabled]}><Text style={styles.secondaryButtonText}>{label}</Text></Pressable>;
 }
 
 const styles = StyleSheet.create({

@@ -1,0 +1,33 @@
+{
+  "type": "Live API integration smoke test; not an accuracy benchmark",
+  "case": "Candy bag.jpeg",
+  "vision": {
+    "status": "matched",
+    "confidence": 0.7388949990272522,
+    "box": [
+      244,
+      434.6666666666667,
+      592,
+      741.3333333333334
+    ],
+    "message": "Candidate selected for Gemini verification.",
+    "model": "sam_dinov2_pretrained_trial",
+    "candidateCount": 63
+  },
+  "visionSeconds": 5.2626987,
+  "guidance": {
+    "guidance": "The candy bag is on the brown carpet, directly below the large white plastic bag and next to the patterned black and white pillow.",
+    "guidanceModel": "base_gemini",
+    "verification": "match",
+    "box_2d": [
+      421,
+      324,
+      725,
+      780
+    ]
+  },
+  "usedTrainedHead": false,
+  "usedTunedGemini": false,
+  "usedPretrainedDino": true,
+  "usedBaseGemini": true
+}

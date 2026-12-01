@@ -8,12 +8,14 @@ import type { VisionAdapter } from "../src/vision.js";
 test("passes a registered object and camera frame to the vision adapter", async (context) => {
   const store = new ObjectStore();
   context.after(() => store.close());
-  const object = store.create({ name: "water bottle", description: "blue metal bottle" });
+  const referenceImageUris = ["data:image/jpeg;base64,ZnJvbnQ=", "data:image/png;base64,YmFjaw=="];
+  const object = store.create({ name: "water bottle", description: "blue metal bottle", referenceImageUris });
   let receivedObjectId: string | undefined;
   const vision: VisionAdapter = {
     async status() { return "ok"; },
     async processFrame(input) {
       receivedObjectId = input.object.id;
+      assert.deepEqual(input.object.referenceImageUris, referenceImageUris);
       assert.equal(input.imageUri, "data:image/jpeg;base64,frame");
       return { status: "matched", confidence: 0.91, message: "Target matched" };
     },

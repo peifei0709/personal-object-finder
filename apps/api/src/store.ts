@@ -115,6 +115,12 @@ export class ObjectStore {
     return object;
   }
 
+  deleteObject(id: string, ownerId?: string): boolean {
+    const result = this.database.prepare("DELETE FROM registered_objects WHERE id = ? AND (? IS NULL OR owner_id = ?)")
+      .run(id, ownerId ?? null, ownerId ?? null);
+    return result.changes > 0;
+  }
+
   registerUser(username: string, password: string): AuthUser | undefined {
     const user: AuthUser = {
       id: randomUUID(),

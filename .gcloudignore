@@ -13,3 +13,10 @@ apps/mobile/android/app/build/
 **/data/*.db
 **/data/*.db-*
 npm-debug.log*
+results/
+docs/
+output/
+tmp/
+apps/mobile/android/
+*.png
+.codex-*.xml

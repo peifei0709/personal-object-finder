@@ -90,3 +90,49 @@ test("keeps registered objects isolated by account", async () => {
     assert.equal(secondObjects.objects.length, 0);
   });
 });
+
+test("registers an object without a description", async () => {
+  await withServer(async (url) => {
+    const account = await fetch(`${url}/auth/register`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "optional_description", password: "password-123" }),
+    }).then(response => response.json()) as { token: string };
+    for (const description of [undefined, ""]) {
+      const response = await fetch(`${url}/objects`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${account.token}` },
+        body: JSON.stringify({ name: "my bottle", description, referenceImageUris: ["data:image/jpeg;base64,AA=="] }),
+      });
+      assert.equal(response.status, 201);
+    }
+  });
+});
+
+test("deletes only the owner's object and removes its references and search result", async () => {
+  await withServer(async (url) => {
+    async function account(username: string) {
+      const response = await fetch(`${url}/auth/register`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password: "password-123" }),
+      });
+      return await response.json() as { token: string };
+    }
+    const owner = await account("delete_owner"), other = await account("delete_other");
+    const headers = { "Content-Type": "application/json", Authorization: `Bearer ${owner.token}` };
+    const registered = await fetch(`${url}/objects`, {
+      method: "POST", headers,
+      body: JSON.stringify({ name: "purple bottle", referenceImageUris: ["data:image/jpeg;base64,AA==", "data:image/jpeg;base64,AQ=="] }),
+    }).then(response => response.json()) as { object: { id: string } };
+    const route = `${url}/objects/${registered.object.id}`;
+    assert.equal((await fetch(route, { method: "DELETE" })).status, 401);
+    assert.equal((await fetch(route, { method: "DELETE", headers: { Authorization: `Bearer ${other.token}` } })).status, 404);
+    assert.equal((await fetch(`${route}/reference-images/0`, { headers })).status, 200);
+    assert.equal((await fetch(route, { method: "DELETE", headers })).status, 204);
+    for (const index of [0, 1]) assert.equal((await fetch(`${route}/reference-images/${index}`, { headers })).status, 404);
+    const list = await fetch(`${url}/objects`, { headers }).then(response => response.json()) as { objects: unknown[] };
+    assert.equal(list.objects.length, 0);
+    const search = await fetch(`${url}/objects/search`, { method: "POST", headers, body: JSON.stringify({ query: "purple bottle" }) }).then(response => response.json()) as { results: unknown[] };
+    assert.equal(search.results.length, 0);
+    assert.equal((await fetch(route, { method: "DELETE", headers })).status, 404);
+  });
+});

@@ -82,6 +82,7 @@ def enableMinifyInReleaseBuilds = (findProperty('android.enableMinifyInReleaseBu
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
 android {
+    sourceSets.main.java.srcDirs += file("$rootDir/../../../experiments/native-tracking/app/src/main/java")
     ndkVersion rootProject.ext.ndkVersion
 
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -89,7 +90,15 @@ android {
 
     namespace 'edu.cs663.objectfinder'
     defaultConfig {
-        applicationId 'edu.cs663.objectfinder'
+        applicationId 'edu.cs663.objectfinder.baseline'
+        buildConfigField "String", "MODEL_VARIANT", '"base"'
+        def remoteApi = (findProperty('objectFinderApiUrl') ?: '').toString()
+        if (remoteApi && !(remoteApi ==~ /https:\/\/[a-zA-Z0-9.-]+/)) {
+            throw new GradleException('objectFinderApiUrl must be an HTTPS origin')
+        }
+        buildConfigField "String", "API_OVERRIDE", remoteApi ? "\"${remoteApi}\"" : '"http://127.0.0.1:3001"'
+        manifestPlaceholders.objectFinderIcon = '@drawable/ic_launcher_baseline'
+        manifestPlaceholders.objectFinderRoundIcon = '@drawable/ic_launcher_baseline'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
@@ -153,6 +162,10 @@ android {
 }
 
 dependencies {
+    implementation 'androidx.camera:camera-camera2:1.4.2'
+    implementation 'androidx.camera:camera-lifecycle:1.4.2'
+    implementation 'androidx.camera:camera-view:1.4.2'
+    implementation 'org.opencv:opencv:4.12.0'
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
 

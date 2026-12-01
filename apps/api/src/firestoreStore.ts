@@ -70,6 +70,15 @@ export class FirestoreStore implements DataStore {
     return object;
   }
 
+  async deleteObject(id: string, ownerId?: string): Promise<boolean> {
+    const object = await this.get(id, ownerId);
+    if (!object || !ownerId) return false;
+    // Restrict cleanup to this account's object folder, including all reference views.
+    await this.storage.bucket(this.imageBucket).deleteFiles({ prefix: `users/${ownerId}/objects/${id}/` });
+    await this.firestore.collection("objects").doc(id).delete();
+    return true;
+  }
+
   async registerUser(username: string, password: string): Promise<AuthUser | undefined> {
     const normalized = username.trim().toLowerCase();
     const user: AuthUser = { id: randomUUID(), username: username.trim(), createdAt: new Date().toISOString() };

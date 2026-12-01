@@ -1,119 +1,86 @@
-# Personalized Object Finder
+# Personal Object Finder
 
-Project 2 rubric evidence and the remaining screenshot checklist are in [docs/project2-results.md](docs/project2-results.md).
+An Android app for blind and low-vision users to find a registered personal item. Save one to five reference photos, select the item by photo, then use the camera or upload a scene. The app shows a box and speaks location guidance.
 
-An accessible mobile computer-vision system that helps blind and low-vision users locate a specific registered personal object.
+## Current yellow-icon app
 
-## Current milestone
+| Component | Role |
+| --- | --- |
+| Pretrained SAM ViT-B | Propose candidate object masks |
+| Pretrained DINOv2-small | Match candidate crops with saved reference photos |
+| Base Gemini | Verify the item and give a location box and guidance |
+| On-device OpenCV tracker | Follow the confirmed target; announce loss and rescan |
 
-This repository contains an integrated cloud/mobile system:
+The current app uses pretrained models. The matching-head and Gemini tuning experiments remain in [repository 2](https://github.com/peifei0709/personal-object-finder-models); their results do not describe the model weights used by this app.
 
-- a text-first object registration and semantic-search API;
-- ambiguity handling when several registered objects match a request;
-- account-scoped Firestore metadata and private Cloud Storage reference images;
-- an Expo mobile interface for registration and search;
-- selection of a retrieved object followed by real camera-frame acquisition;
-- Cloud Run Grounding DINO candidate detection and fine-tuned MobileNetV3/Siamese matching;
-- temporal confirmation followed by fine-tuned Gemini spatial guidance and spoken output.
-
-## Architecture
-
-```text
-One required registration photo + optional extra views + typed description
-                         |
-                         v
-       Object database: ID, metadata, image, embedding
-
-Natural-language request
-          |
-          v
-Registered-object retrieval ---- ambiguous? ---> user clarification
-          |
-          v
-Selected object ID/reference embedding
-          |
-          +---------------------------+
-                                      v
-Camera frame -> Grounding DINO -> candidate crops -> Siamese matcher
-                                                    |
-                                                    v
-                              confidence/temporal application logic
-                                   |                |
-                    3 failed frames|                |confirmed match
-                                   v                v
-                    one Base Gemini fallback   tuned Gemini guidance
-                                                    v
-                                              speech output
+```mermaid
+flowchart LR
+  C[Camera or uploaded scene] --> P[Orientation and resizing]
+  P --> S[SAM masks]
+  S --> X[Masked square crops]
+  R[1–5 saved reference photos] --> D[DINOv2 matching]
+  X --> D
+  D --> G[Base Gemini]
+  R --> G
+  C --> G
+  G --> U[Verified box and spoken guidance]
+  U --> T[On-device tracking]
+  T -->|Lost: announce and rescan| C
 ```
 
-## Run the API
+## Submission links
+
+| Item | Location |
+| --- | --- |
+| 1. Mobile source | This repository |
+| 2. Model development | [Repository 2](https://github.com/peifei0709/personal-object-finder-models) |
+| 3. Data Documentation | [PDF](output/pdf/current/03_Data_Documentation.pdf) |
+| 4. Model Results | [PDF](output/pdf/current/04_Model_Results.pdf) |
+| 5. System Documentation | [PDF](output/pdf/current/05_System_Documentation.pdf) |
+
+Development uses InsDet for matching-head experiments and Visual Genome for Gemini tuning. Group phone photos provide registration references and diagnostic scenes. These are the three documented data sources. See [data report](docs/reports/03-data-documentation.md).
+
+## Local setup
+
+Requirements: Node.js 22+, Android Studio/JDK, Android SDK, an Android device, internet, and a CUDA-capable computer.
+
+1. Run `npm install`.
+2. In repository 2, install dependencies, set `DINO_MODEL_VARIANT=base`, and run `scripts.sam_dinov2_service:app` on port 8098.
+3. Here, run `node scripts/sam-trial-proxy.mjs`. The yellow app proxy listens on port 3001 and explicitly requests Base Gemini.
+4. Run `npm run start --workspace @object-finder/mobile` for Metro.
+5. Reverse ports 3001 and 8081 with adb. Open `apps/mobile/android` in Android Studio and run the app.
+
+Keep `experiments/native-tracking/app/src/main/java`: the Android app shares this native camera/tracker source. Public model weights download at first start; the yellow app does not require the trained matching-head checkpoint.
+
+## Independent APK and remote testing
+
+From `apps/mobile/android`, use the Android Studio JDK as JAVA_HOME:
 
 ```powershell
-npm install
-npm run dev:api
+./gradlew.bat app:assembleRelease -PreactNativeArchitectures=arm64-v8a -PobjectFinderApiUrl=https://YOUR-HTTPS-HOST
 ```
 
-The API starts at `http://localhost:3000`. Check it with:
+The HTTPS origin must forward to the computer API on port 3001. This builds the yellow package `edu.cs663.objectfinder.baseline`. JavaScript is bundled, so Metro and adb are not needed after installation. The course APK uses the development signing key.
+
+| Location | Runs there |
+| --- | --- |
+| Tablet | Camera, UI, speech, tracking |
+| Computer GPU | SAM and DINOv2 |
+| Google Cloud | Base Gemini, accounts, object metadata, private references |
+| HTTPS tunnel | Off-site connection to the computer |
+
+The computer must stay awake and online. Cloud GPU deployment is not complete. Temporary tunnel addresses change when restarted. See [remote testing](docs/remote-testing.md).
+
+## Checks and remaining work
 
 ```powershell
-Invoke-RestMethod http://localhost:3000/health
+npm test --workspace @object-finder/api
+npm run typecheck --workspaces --if-present
 ```
 
-The API requires Node.js 22 or later. Local development uses `data/objects.db`. Cloud Run uses Firestore when `OBJECT_IMAGE_BUCKET` is set and stores private registration images in that Cloud Storage bucket.
+The API has 21 passing tests. The yellow remote route was checked and its independent APK installed on the tablet. New camera-trial scoring, end-to-end response times, execution screenshots, and a narrated video remain.
 
-To enable the base and fine-tuned Gemini comparison locally, authenticate Application Default Credentials and set the model configuration before starting the API:
+The current app does not integrate the fine-tuned head or fine-tuned Gemini. The teacher's fine-tuned-model integration criteria are therefore not met by this runtime.
 
-```powershell
-gcloud auth application-default login
-$env:GOOGLE_CLOUD_PROJECT='nimble-alpha-511121-q9'
-$env:VERTEX_LOCATION='us'
-$env:BASE_MODEL='gemini-3.5-flash'
-$env:TUNED_ENDPOINT='projects/847271842583/locations/us/endpoints/6120145602991882240'
-npm run dev:api
-```
-
-Open `http://localhost:3000/gemini-test` to upload a marked image and compare both models. Cloud Run uses its assigned service account instead of a downloaded service-account key.
-
-## Run the mobile app
-
-Set `EXPO_PUBLIC_API_URL` to the computer's LAN address, not `localhost`, when using a physical phone.
-
-```powershell
-$env:EXPO_PUBLIC_API_URL='http://192.168.1.10:3000'
-npm run start --workspace @object-finder/mobile
-```
-
-### Android Studio
-
-The generated native Android project is located at `apps/mobile/android`.
-
-1. Open Android Studio and choose **Open**.
-2. Select `E:\2026Fall\CS663\personal-object-finder\apps\mobile\android`.
-3. Wait for Gradle sync to finish.
-4. Start an emulator or connect an Android phone with USB debugging enabled.
-5. Run the `app` configuration.
-
-For the app to reach the API, start the backend first. A physical phone must use the computer's LAN IP. An Android emulator can use `http://10.0.2.2:3000`. The API URL is read from `EXPO_PUBLIC_API_URL` when the JavaScript bundle is produced.
-
-## API endpoints
-
-- `GET /health`
-- `GET /objects`
-- `POST /objects`
-- `POST /objects/search`
-- `POST /search/frame`
-- `POST /search/locate` — one Base Gemini reference-to-scene fallback after three unsuccessful local-model frames
-- `POST /search/guidance` — fine-tuned Gemini guidance after temporal match confirmation
-- `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `POST /auth/logout`
-- `POST /api/gemini` — base Gemini multimodal inference
-- `POST /api/fine-tuned-gemini` — fine-tuned Gemini multimodal inference
-- `GET /gemini-test` — browser comparison page
-
-## Repository split
-
-The course requires two final repositories. This repository is the mobile/backend repository. Training notebooks, datasets, Gemini tuning, and quantitative model evaluation should live in a separate `object-finder-models` repository.
-
-Course completion and delivery status is tracked in [DELIVERABLES.md](DELIVERABLES.md).
-The current documentation report draft is in [docs/final-report-draft.md](docs/final-report-draft.md).
-The current PDF export is [CS663_Project2_Documentation_Report.pdf](output/pdf/CS663_Project2_Documentation_Report.pdf).
+[Code guide](docs/code-guide.md) · [Delivery checklist](docs/current-delivery-check.md)
 

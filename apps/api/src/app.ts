@@ -11,7 +11,7 @@ import type { RegisteredObject } from "./types.js";
 
 const registerSchema = z.object({
   name: z.string().trim().min(1).max(100),
-  description: z.string().trim().min(1).max(500),
+  description: z.string().trim().max(500).optional().default(""),
   category: z.string().trim().max(100).optional(),
   context: z.string().trim().max(200).optional(),
   referenceImageUri: z.string().trim().max(5_000_000).optional(),
@@ -29,6 +29,7 @@ const frameSchema = z.object({
 });
 
 const guidanceSchema = z.object({
+  modelVariant: z.enum(["base", "tuned"]).default("tuned"),
   objectId: z.string().uuid(),
   imageUri: z.string().trim().min(1).max(5_000_000),
   box: z.tuple([z.number(), z.number(), z.number(), z.number()]),
@@ -54,6 +55,14 @@ export function createApp(
   const app = express();
   app.use(cors());
   app.use(express.json({ limit: "25mb" }));
+  async function loadReferenceViews(object: { id: string; referenceImageUris?: string[]; referenceImageUri?: string }, ownerId?: string) {
+    const count = Math.min(5, object.referenceImageUris?.length || (object.referenceImageUri ? 1 : 0));
+    const views = await Promise.all(Array.from({ length: count }, (_, index) => store.getReferenceImage(object.id, index, ownerId)));
+    return views.filter((view) => view !== undefined && view !== null).map((view) => ({
+      data: view.data.toString("base64"),
+      mimeType: view.mimeType as "image/jpeg" | "image/png" | "image/webp",
+    }));
+  }
 
   function objectSummary(object: RegisteredObject) {
     const {
@@ -177,6 +186,16 @@ export function createApp(
     response.json({ objects: (await store.list(ownerId)).map(objectSummary) });
   });
 
+  app.delete("/objects/:id", async (request, response) => {
+    const id = z.string().uuid().safeParse(request.params.id);
+    if (!id.success) { response.status(400).json({ error: "Invalid object ID" }); return; }
+    const ownerId = response.locals.user?.id as string | undefined;
+    if (!await store.deleteObject(id.data, ownerId)) {
+      response.status(404).json({ error: "Object not found" }); return;
+    }
+    response.status(204).send();
+  });
+
   app.get("/objects/:id/reference-images/:index", async (request, response) => {
     const id = z.string().uuid().safeParse(request.params.id);
     const index = z.coerce.number().int().min(0).max(4).safeParse(request.params.index);
@@ -239,7 +258,9 @@ export function createApp(
     }
 
     try {
-      const result = await vision.processFrame({ object, imageUri: parsed.data.imageUri });
+      const views = await loadReferenceViews(object, ownerId);
+      const referenceImageUris = views.map(view => `data:${view.mimeType};base64,${view.data}`);
+      const result = await vision.processFrame({ object: { ...object, referenceImageUris }, imageUri: parsed.data.imageUri });
       response.status(result.status === "model_not_connected" ? 501 : 200).json({ ...result, object });
     } catch (error) {
       console.error("Vision service request failed", error);
@@ -271,8 +292,8 @@ export function createApp(
       response.status(400).json({ error: "A JPEG, PNG, or WebP camera image is required" });
       return;
     }
-    const reference = await store.getReferenceImage(object.id, 0, ownerId);
-    if (!reference) {
+    const references = await loadReferenceViews(object, ownerId);
+    if (!references.length) {
       response.status(409).json({ error: "The object has no stored reference image" });
       return;
     }
@@ -281,8 +302,7 @@ export function createApp(
         prompt: `Name: ${object.name}. Description: ${object.description}.`,
         imageBase64: image[2],
         mimeType: image[1] as "image/jpeg" | "image/png" | "image/webp",
-        referenceImageBase64: reference.data.toString("base64"),
-        referenceMimeType: reference.mimeType as "image/jpeg" | "image/png" | "image/webp",
+        referenceImages: references,
       });
       response.json(location
         ? { status: "matched", ...location, source: "gemini_fallback" }
@@ -312,7 +332,7 @@ export function createApp(
     }
     const [left, top, right, bottom] = parsed.data.box.map((value) => Math.round(value));
     try {
-      const referenceImage = await store.getReferenceImage(object.id, 0, ownerId);
+      const references = await loadReferenceViews(object, ownerId);
       const input = {
         prompt: [
           `The confirmed target is the user's registered object named "${object.name}".`,
@@ -324,15 +344,15 @@ export function createApp(
         imageBase64: image[2],
         box: parsed.data.box,
       } as const;
-      const detailedGuidance = await gemini.generateBase({
+      const guidanceInput = {
         ...input,
-        guidanceStyle: "detailed",
-        ...(referenceImage ? {
-          referenceImageBase64: referenceImage.data.toString("base64"),
-          referenceMimeType: referenceImage.mimeType as "image/jpeg" | "image/png" | "image/webp",
-        } : {}),
-      });
+        guidanceStyle: "detailed" as const,
+        referenceImages: references,
+      };
+      const guidanceModel = parsed.data.modelVariant === "base" ? "base_gemini" : "fine_tuned_gemini";
+      const detailedGuidance = await (parsed.data.modelVariant === "base" ? gemini.generateBase(guidanceInput) : gemini.generateTuned(guidanceInput));
       let finalBox2d: number[] | undefined;
+      let verifiedMatch = false;
       let cleanedDetail = detailedGuidance;
       let mismatch = /^MISMATCH\s*:/i.test(detailedGuidance);
       try {
@@ -342,8 +362,10 @@ export function createApp(
           guidance?: string;
         };
         mismatch = final.verification === "mismatch";
+        verifiedMatch = final.verification === "match";
         cleanedDetail = final.guidance?.trim() ?? "";
-        if (Array.isArray(final.box_2d) && final.box_2d.length === 4) {
+        if (Array.isArray(final.box_2d) && final.box_2d.length === 4 && final.box_2d.every(value => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1000)
+          && final.box_2d[0] < final.box_2d[2] && final.box_2d[1] < final.box_2d[3]) {
           finalBox2d = final.box_2d.map((value) => Math.max(0, Math.min(1000, Math.round(value))));
         }
       } catch {
@@ -353,12 +375,14 @@ export function createApp(
         response.json({
           guidance: `Possible detection error. ${cleanedDetail} Please scan the object again from another angle.`,
           verification: "mismatch",
+          guidanceModel,
         });
         return;
       }
       response.json({
         guidance: cleanedDetail,
-        verification: referenceImage ? "match" : "unverified",
+        guidanceModel,
+        verification: references.length && verifiedMatch && finalBox2d ? "match" : "unverified",
         ...(finalBox2d ? { box_2d: finalBox2d } : {}),
       });
     } catch (error) {
