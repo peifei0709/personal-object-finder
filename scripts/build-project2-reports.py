@@ -101,7 +101,7 @@ def build(source,name):
             n=len(rows[0]);widths=([125,145,241] if n==3 else [145]+[(511-145)/(n-1)]*(n-1))
             if n==2:widths=[220,291]
             table=Table(data,colWidths=widths,repeatRows=1,hAlign='LEFT')
-            padding=6 if source.name=='04-model-results.md' else 7
+            padding=6 if source.name in ('04-model-results.md','05-system-documentation.md') else 7
             table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#e9f1ff')),('VALIGN',(0,0),(-1,-1),'TOP'),('LINEBELOW',(0,0),(-1,0),.7,colors.HexColor('#9cb5d8')),('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#f6f8fb')]),('LEFTPADDING',(0,0),(-1,-1),7),('RIGHTPADDING',(0,0),(-1,-1),7),('TOPPADDING',(0,0),(-1,-1),7),('BOTTOMPADDING',(0,0),(-1,-1),7)]))
             table.setStyle(TableStyle([('TOPPADDING',(0,0),(-1,-1),padding),('BOTTOMPADDING',(0,0),(-1,-1),padding)]))
             story.extend([table,Spacer(1,9)]);continue
