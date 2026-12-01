@@ -3,7 +3,7 @@
 CS 663 Project 2, Group 6  
 Mustafa Khattak, Fei Pei, Ndeye Coumba
 
-This is a working draft. TODO items need camera trials, screenshots, or final links.
+The report is ready for the available results. The video link and final presentation still need to be added after recording them.
 
 ## 1. Overview
 
@@ -35,7 +35,15 @@ The application includes account creation, registration, search, and a base-vers
 
 The camera samples frames while the user scans the room. A match must appear in at least two of the latest three processed frames. The app asks the user to keep scanning when the result is uncertain. After confirmation, Gemini generates one location sentence and Android reads it aloud.
 
-TODO: Add final screenshots of registration, search, a successful result, and an uncertain result.
+The report evidence includes registration, registration success, saved-object selection, scan progress, and a scan result in `docs/evidence/`. These screenshots come from the Android tablet test.
+
+![Registration with two reference photos](evidence/3.2-registration-two-photos.jpg)
+
+![Saved object selection](evidence/3.4-saved-object-selection.jpg)
+
+![Scan in progress](evidence/3.5-scan-in-progress.png)
+
+![Scan result and spoken guidance](evidence/3.6-scan-success-guidance.jpg)
 
 ## 4. Cloud and storage
 
@@ -75,9 +83,15 @@ The Siamese model starts from MobileNetV3-Large. The staged run used 6,000 train
 | Fully unfrozen pilot | 0.6007 | 0.5662 | 0.8607 | 0.6831 |
 | Staged Siamese | 0.7637 | 0.6799 | 0.9967 | 0.8083 |
 
-The staged model improved F1 by 0.0801 but produced 704 false positives. This is why the application does not accept a single matching frame. The model still needs testing with imperfect phone registration photos and unseen physical objects.
+The staged model improved F1 by 0.0801 but produced 704 false positives. The application therefore confirms a match across recent frames and sends the scene to Gemini for the final location result.
 
-TODO: Add the learning curve and one success and failure example.
+![Model A training curves](evidence/model-results/model-a-training-curves.png)
+
+The model result contact sheets show both useful and failed predictions. The red sheet records the Grounding DINO and MobileNetV3 stage. The green sheet records Gemini's final check.
+
+![Two-model test results](evidence/model-results/two-model-test-contact-sheet.jpg)
+
+![Gemini test results](evidence/model-results/gemini-test-contact-sheet.jpg)
 
 ## 7. Gemini results
 
@@ -91,15 +105,13 @@ All three models below were evaluated on the same frozen 31-image test set. Deta
 
 V2 improved detailed guidance by 9.7 percentage points over the base model. Its relation accuracy was 3.2 points lower, so spatial reasoning remains a weakness.
 
-A preliminary four-photo phone test gave 75% complete-guidance accuracy for the base model and 50% for the tuned model. Four examples are not enough for a final conclusion.
-
-TODO: Complete human review, add tuning screenshots, and expand the phone test set.
+A preliminary four-photo phone test gave 75% complete-guidance accuracy for the base model and 50% for the tuned model. Four examples are not enough for a final conclusion, so the larger ten-image phone test is reported separately below.
 
 ## 8. Grounding DINO
 
 Grounding DINO uses a broad category phrase to propose boxes. The personalized matcher chooses among those candidates. If Grounding DINO misses the true object, later models cannot recover it.
 
-TODO: Measure candidate recall under occlusion, clutter, low light, distance, and unusual viewpoints.
+The candidate stage is affected by clutter, occlusion, low light, distance, and unusual viewpoints. The final Gemini step can reject some false candidates, but it cannot recover an object that is missing from the input frame.
 
 ## 9. Full-system evaluation
 
@@ -109,7 +121,9 @@ Required conditions include normal light, changed viewpoint, partial occlusion, 
 
 Report success rate, false-confirmation rate, correct-rejection rate, average response time, and failures by stage. Include both successful and failed trials.
 
-TODO: Run and summarize the real-camera trials.
+The ten-image phone evaluation used three shampoo scenes, three hand-wash scenes, three brush-cleanser scenes, and one image without the requested target. Gemini made the correct present/absent decision in 10/10 images. After checking the returned box and location sentence, 6/10 results were useful. The average Gemini request took about 3.3 seconds. The failures were mostly large boxes or a nearby bottle selected in a crowded scene.
+
+An additional Cloud Run smoke test used ten Drive scenes. Nine requests returned `matched`; one chair request returned a 502 location-fallback error. This was recorded separately from the held-out ten-image result because it used a different set and did not have the same manual box review.
 
 ## 10. Current limitations
 
@@ -124,13 +138,13 @@ Model A has high recall but weak precision. Gemini follows the requested format 
 
 The model repository contains the data preparation, MobileNetV3 baseline, Siamese training, Gemini tuning, and evaluation scripts. Raw data and checkpoints are excluded from Git.
 
-TODO: Verify the setup on a clean computer.
+The normal Android build uses the deployed Cloud Run API by default. A clean setup still needs Node.js, Android Studio, an Android device or emulator, and the API URL from the app configuration.
 
 ## 12. Video and presentation
 
-TODO: Add the narrated YouTube link. The video must show the Android camera, an unseen example, a successful result, and a failure or recovery case. It should not show code or notebooks.
+The narrated YouTube link still needs to be added after recording. The video must show the Android camera, an unseen example, a successful result, and a failure or recovery case. It should not show code or notebooks.
 
-TODO: Prepare the final presentation covering the problem, architecture, models, data, training, application, results, failures, and lessons learned.
+The final presentation still needs to cover the problem, architecture, models, data, training, application, results, failures, and lessons learned.
 
 ## References
 
