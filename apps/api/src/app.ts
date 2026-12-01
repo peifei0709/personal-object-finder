@@ -324,19 +324,31 @@ export function createApp(
         imageBase64: image[2],
         box: parsed.data.box,
       } as const;
-      const [broadGuidance, detailedGuidance] = await Promise.all([
-        gemini.generateTuned(input),
-        gemini.generateBase({
-          ...input,
-          guidanceStyle: "detailed",
-          ...(referenceImage ? {
-            referenceImageBase64: referenceImage.data.toString("base64"),
-            referenceMimeType: referenceImage.mimeType as "image/jpeg" | "image/png" | "image/webp",
-          } : {}),
-        }),
-      ]);
-      const mismatch = /^MISMATCH\s*:/i.test(detailedGuidance);
-      const cleanedDetail = detailedGuidance.replace(/^(?:MATCH|MISMATCH)\s*:\s*/i, "").trim();
+      const detailedGuidance = await gemini.generateBase({
+        ...input,
+        guidanceStyle: "detailed",
+        ...(referenceImage ? {
+          referenceImageBase64: referenceImage.data.toString("base64"),
+          referenceMimeType: referenceImage.mimeType as "image/jpeg" | "image/png" | "image/webp",
+        } : {}),
+      });
+      let finalBox2d: number[] | undefined;
+      let cleanedDetail = detailedGuidance;
+      let mismatch = /^MISMATCH\s*:/i.test(detailedGuidance);
+      try {
+        const final = JSON.parse(detailedGuidance) as {
+          verification?: "match" | "mismatch";
+          box_2d?: number[] | null;
+          guidance?: string;
+        };
+        mismatch = final.verification === "mismatch";
+        cleanedDetail = final.guidance?.trim() ?? "";
+        if (Array.isArray(final.box_2d) && final.box_2d.length === 4) {
+          finalBox2d = final.box_2d.map((value) => Math.max(0, Math.min(1000, Math.round(value))));
+        }
+      } catch {
+        cleanedDetail = detailedGuidance.replace(/^(?:MATCH|MISMATCH)\s*:\s*/i, "").trim();
+      }
       if (mismatch) {
         response.json({
           guidance: `Possible detection error. ${cleanedDetail} Please scan the object again from another angle.`,
@@ -344,11 +356,11 @@ export function createApp(
         });
         return;
       }
-      const guidance = [broadGuidance, cleanedDetail]
-        .map((part) => part.trim())
-        .filter(Boolean)
-        .join(" ");
-      response.json({ guidance, verification: referenceImage ? "match" : "unverified" });
+      response.json({
+        guidance: cleanedDetail,
+        verification: referenceImage ? "match" : "unverified",
+        ...(finalBox2d ? { box_2d: finalBox2d } : {}),
+      });
     } catch (error) {
       console.error("Gemini guidance failed", error);
       response.status(502).json({ error: "Location guidance unavailable" });

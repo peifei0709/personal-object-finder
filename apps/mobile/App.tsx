@@ -1,7 +1,5 @@
 import { StatusBar } from "expo-status-bar";
 import * as ImagePicker from "expo-image-picker";
-import * as DocumentPicker from "expo-document-picker";
-import * as FileSystem from "expo-file-system/legacy";
 import * as SecureStore from "expo-secure-store";
 import * as Speech from "expo-speech";
 import { CameraView, useCameraPermissions } from "expo-camera";
@@ -236,12 +234,15 @@ export default function App() {
           referenceImageUris: referenceImages,
         }),
       });
-      if (!response.ok) throw new Error("Registration failed");
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({})) as { error?: string };
+        throw new Error(body.error ?? `Registration failed (${response.status})`);
+      }
       setName(""); setDescription(""); setContext(""); setReferenceImages([]);
       await loadRegisteredObjects();
       Alert.alert("Registered", "The object is ready to be found using a natural-language description.");
     } catch (error) {
-      Alert.alert("Cannot reach the server", String(error));
+      Alert.alert("Registration failed", error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
@@ -286,6 +287,58 @@ export default function App() {
     setScanning(true);
   }
 
+  async function uploadScenePhoto() {
+    if (!selectedObject) return;
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      quality: 0.45,
+      base64: true,
+    });
+    if (result.canceled) return;
+    const asset = result.assets[0];
+    if (!asset.base64) {
+      Alert.alert("Image unavailable", "The selected image could not be opened. Please choose another image.");
+      return;
+    }
+    setBusy(true);
+    setFoundResult(undefined);
+    setFrameCount(1);
+    setScanMessage(`Running Grounding DINO and MobileNetV3 for ${selectedObject.name}...`);
+    try {
+      const imageUri = `data:${asset.mimeType ?? "image/jpeg"};base64,${asset.base64}`;
+      const response = await fetch(`${API_URL}/search/frame`, {
+        method: "POST",
+        headers: protectedHeaders(),
+        body: JSON.stringify({
+          objectId: selectedObject.id,
+          imageUri,
+        }),
+      });
+      const body = await response.json() as FrameResult;
+      if (body.status === "vision_service_error" || body.status === "model_not_connected") {
+        setScanMessage("The Grounding DINO and MobileNetV3 service is unavailable. Please try again shortly.");
+        return;
+      }
+      if (!response.ok) throw new Error(body.error ?? "Frame processing failed");
+      if (body.status !== "matched" || !body.box) {
+        const reason = body.status === "uncertain"
+          ? "The models found a possible object, but the personalized match was not confident enough."
+          : `${selectedObject.name} was not found by the three-model pipeline.`;
+        setScanMessage(`${reason} Try another photo or angle.`);
+        return;
+      }
+      const match = { imageUri, box: body.box, width: asset.width, height: asset.height };
+      latestMatch.current = match;
+      setFoundResult(match);
+      setScanMessage(`Grounding DINO and MobileNetV3 matched ${selectedObject.name}. Getting Gemini guidance...`);
+      await requestLocationGuidance(match, false);
+    } catch {
+      setScanMessage("The uploaded photo could not be checked. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function stopCameraSearch() {
     setScanning(false);
     frameInFlight.current = false;
@@ -317,7 +370,12 @@ export default function App() {
         headers: protectedHeaders(),
         body: JSON.stringify({ objectId: selectedObject.id, imageUri: match.imageUri, box: match.box }),
       });
-      const body = await response.json() as { guidance?: string; verification?: "match" | "mismatch" | "unverified"; error?: string };
+      const body = await response.json() as {
+        guidance?: string;
+        verification?: "match" | "mismatch" | "unverified";
+        box_2d?: [number, number, number, number];
+        error?: string;
+      };
       if (!response.ok || !body.guidance) throw new Error(body.error ?? "Guidance unavailable");
       if (body.verification === "mismatch") {
         if (allowCorrection) {
@@ -336,6 +394,20 @@ export default function App() {
         setScanMessage(retryMessage);
         Speech.speak(retryMessage, { rate: 0.9, language: "en-US" });
         return;
+      }
+      if (body.box_2d) {
+        const [ymin, xmin, ymax, xmax] = body.box_2d;
+        const finalMatch = {
+          ...match,
+          box: [
+            Math.round(xmin * match.width / 1000),
+            Math.round(ymin * match.height / 1000),
+            Math.round(xmax * match.width / 1000),
+            Math.round(ymax * match.height / 1000),
+          ] as [number, number, number, number],
+        };
+        latestMatch.current = finalMatch;
+        setFoundResult(finalMatch);
       }
       const message = `Found ${selectedObject.name}. ${body.guidance}`;
       setScanMessage(message);
@@ -383,14 +455,28 @@ export default function App() {
         const photo = await cameraRef.current.takePictureAsync({ base64: true, quality: 0.35, shutterSound: false });
         if (!photo?.base64) throw new Error("Camera did not return image data");
         captureAttempts.current += 1;
-        const response = await fetch(`${API_URL}/search/frame`, {
+        const imageUri = `data:image/jpeg;base64,${photo.base64}`;
+        const visionRequest = fetch(`${API_URL}/search/frame`, {
           method: "POST",
           headers: protectedHeaders(),
           body: JSON.stringify({
             objectId: selectedObject.id,
-            imageUri: `data:image/jpeg;base64,${photo.base64}`,
+            imageUri,
           }),
         });
+        const geminiBox = await locateWithGemini(imageUri).catch(() => undefined);
+        if (geminiBox) {
+          setFrameCount((count) => count + 1);
+          const match = { imageUri, box: geminiBox, width: photo.width, height: photo.height };
+          latestMatch.current = match;
+          setFoundResult(match);
+          setScanning(false);
+          setScanMessage(`Found ${selectedObject.name}. Getting location guidance...`);
+          void visionRequest.catch(() => undefined);
+          void requestLocationGuidance(match);
+          return;
+        }
+        const response = await visionRequest;
         const body = await response.json() as FrameResult;
         if (body.status === "vision_service_error") {
           setScanMessage("Vision models are starting. Wait a moment, then tap the camera button to try again.");
@@ -405,7 +491,6 @@ export default function App() {
         if (!response.ok) throw new Error(body.error ?? "Frame processing failed");
 
         setFrameCount((count) => count + 1);
-        const imageUri = `data:image/jpeg;base64,${photo.base64}`;
         const strongMatch = body.status === "matched" && (body.confidence ?? 0) >= MATCH_CONFIDENCE;
         if (strongMatch && body.box) latestMatch.current = {
           imageUri,
@@ -613,11 +698,18 @@ export default function App() {
               </Pressable>
             ))}
             {selectedObject && !scanning && (
-              <PrimaryButton
-                label={visionState === "warming" ? "Preparing vision models..." : `Use camera to find ${selectedObject.name}`}
-                onPress={startCameraSearch}
-                disabled={busy || visionState === "warming"}
-              />
+              <View style={styles.searchActions}>
+                <PrimaryButton
+                  label={visionState === "warming" ? "Preparing vision models..." : `Use camera to find ${selectedObject.name}`}
+                  onPress={startCameraSearch}
+                  disabled={busy || visionState === "warming"}
+                />
+                <SecondaryButton
+                  label="Upload a scene photo"
+                  onPress={uploadScenePhoto}
+                  disabled={busy}
+                />
+              </View>
             )}
             {selectedObject && scanning && (
               <View style={styles.scanner}>
@@ -713,23 +805,22 @@ export default function App() {
 }
 
 async function chooseImageFile(): Promise<string | undefined> {
-  const result = await DocumentPicker.getDocumentAsync({
-    type: ["image/jpeg", "image/png", "image/webp"],
-    copyToCacheDirectory: true,
-    multiple: false,
+  const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+  if (!permission.granted) {
+    Alert.alert("Photo permission needed", "Photo access is required to upload a reference image.");
+    return undefined;
+  }
+  const result = await ImagePicker.launchImageLibraryAsync({
+    quality: 0.45,
+    base64: true,
+    allowsMultipleSelection: false,
   });
   if (result.canceled) return undefined;
 
   const asset = result.assets[0];
-  try {
-    const base64 = await FileSystem.readAsStringAsync(asset.uri, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
-    return `data:${asset.mimeType ?? "image/jpeg"};base64,${base64}`;
-  } catch {
-    Alert.alert("Image unavailable", "The selected image could not be opened. Please choose another image.");
-    return undefined;
-  }
+  if (asset.base64) return `data:${asset.mimeType ?? "image/jpeg"};base64,${asset.base64}`;
+  Alert.alert("Image unavailable", "The selected image could not be compressed. Please choose another image.");
+  return undefined;
 }
 
 function TabButton({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
@@ -779,6 +870,7 @@ const styles = StyleSheet.create({
   objectCardTitle: { fontSize: 20, fontWeight: "800", color: "#12213a" },
   objectCardDescription: { fontSize: 16, lineHeight: 21, color: "#46566f" },
   scanner: { gap: 12 },
+  searchActions: { gap: 10 },
   camera: { width: "100%", aspectRatio: 3 / 4, borderRadius: 14, overflow: "hidden" },
   foundImageWrap: { width: "100%", position: "relative", overflow: "hidden", borderRadius: 14, backgroundColor: "#111" },
   foundImage: { position: "absolute", left: 0, top: 0, right: 0, bottom: 0, width: "100%", height: "100%", resizeMode: "stretch" },

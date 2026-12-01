@@ -2,6 +2,21 @@
 
 I organized this page in the same order as the Canvas rubric. I still need to add the screenshots marked "Student screenshot required" after I download the final submission from Canvas.
 
+## Submission checklist
+
+| Canvas item | Current status | What is still needed |
+| --- | --- | --- |
+| Section 1.1 uploaded files | Not documented yet | Screenshot of the Project 2 files uploaded to Canvas |
+| Section 1.2 extracted folder | Instructions ready | Screenshot of the extracted `temp` folder and its file tree |
+| Section 1.3 Android Studio | Instructions ready | Screenshot of the submitted Android project open after Gradle Sync |
+| Section 1.4 running app | App and Cloud Run are working | Screenshot of the app running from the clean submitted copy |
+| Section 2 code descriptions | Ready | Review filenames after the final copy is uploaded |
+| Section 3.1 app starting | Partial | Launcher icon and initial login screenshot |
+| Section 3.2 app workflow | Mostly ready | Keep the registration, object-selection, scan, result, and recovery screenshots together |
+| GitHub A testing | 10-image test record ready | Add the required training accuracy/loss curves |
+| Section 4 comments | Ready | Update the final Cloud Run test result if it replaces the earlier 10-image result |
+| Section 5 live demonstration | Not complete | Record the demo and add the unlisted video URL |
+
 ## Section 1 - Execution instructions
 
 ### 1.1 Canvas files
@@ -101,6 +116,12 @@ The first screenshot shows the app checking camera frames. The final screenshot 
 ![Successful scan with guidance](evidence/3.6-scan-success-guidance.jpg)
 
 All 16 API tests pass. The mobile app and API also pass their TypeScript checks. I also tested 10 new photos: three Shampoo scenes, three Hand wash scenes, three Brush cleanser scenes, and one scene where the target was absent. The saved input and result images are in `results/final-image-tests`.
+
+The [10-image test record](../results/final-image-tests/README.md) links the input photos to the red boxes from Grounding DINO and MobileNetV3 and the green boxes from Gemini. The contact sheets show all ten cases together. Wrong boxes are included as failures, not removed from the results.
+
+![Vision model boxes for 10 test images](../results/final-image-tests/final-image-tests-contact-sheet.jpg)
+
+![Gemini boxes for 10 test images](../results/final-image-tests/gemini-location-contact-sheet.jpg)
 
 Gemini made the correct present/absent decision in 10/10 photos. After I checked the returned box, 6/10 results were useful enough to guide a user. Some boxes were too large or pointed at a nearby bottle. Gemini took about 3.3 seconds per photo in this test. The local two-model service was less reliable and produced a false positive on the target-absent photo.
 

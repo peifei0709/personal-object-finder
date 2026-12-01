@@ -83,11 +83,11 @@ test("serves the browser comparison page", async (context) => {
   assert.match(html, /\/api\/fine-tuned-gemini/);
 });
 
-test("generates tuned Gemini guidance for a confirmed matched object", async (context) => {
+test("generates detailed Gemini guidance for a confirmed matched object", async (context) => {
   let received: GeminiInput | undefined;
   const gemini: GeminiGateway = {
-    async generateBase() { return ""; },
-    async generateTuned(input) { received = input; return "The cup is beside the sink."; },
+    async generateBase(input) { received = input; return "The cup is beside the sink."; },
+    async generateTuned() { return ""; },
   };
   const store = new ObjectStore();
   context.after(() => store.close());
